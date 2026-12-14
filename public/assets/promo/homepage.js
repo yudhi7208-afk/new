@@ -156,7 +156,7 @@
         if (localStorage.getItem('pl-preferences-v1') === 'allow') localStorage.setItem('pl-promo-until', String(Date.now() + 86400000));
       } catch (error) {}
       renderToggle();
-      if (!saveData) loadSlide(slides[1]);
+      if (autoplay) slides.forEach(loadSlide);
       queueRotation();
     }
     function onLoad() { finish(image.naturalWidth > 0); }

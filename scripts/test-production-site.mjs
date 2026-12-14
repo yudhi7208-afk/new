@@ -46,6 +46,7 @@ try {
     assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
   }
   await setMode('live');
+  const promoSlides = ['5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
   for (const page of PAGE_DEFAULTS) {
     const response = await fetch(primary, page.path);
     assert.equal(response.status, 200, 'Every primary public page is available.');
@@ -59,6 +60,10 @@ try {
     assert.ok(!html.includes("item.id !== 'komplit-plus'"), 'The package popup must not hide an offered Plus package.');
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
+    if (page.path === '/') {
+      assert.deepEqual(Array.from(html.matchAll(/data-src="(\/assets\/web\/promo-[^"]+)"/g), match => match[1]), promoSlides);
+      assert.ok(html.includes('>1 / ' + promoSlides.length + '</span>'));
+    }
     assert.doesNotMatch(html, /<img [^>]*city-placeholder|--location-image:url\('[^']*\/cities\/[^']*\.(?:jpg|png)'/);
     for (const ld of html.matchAll(/<script type="application\/ld\+json">(.+?)<\/script>/gs)) {
       for (const item of JSON.parse(ld[1])['@graph'] || []) {
@@ -80,7 +85,7 @@ try {
   assert.equal(recovered.status, 302);
   assert.equal(recovered.headers.get('Location'), primary + '/area/tangerang-selatan/#paket-kota');
   assert.equal((await fetch(primary, '/pembayaran/?city=Medan&package=contoh')).status, 200);
-  for (const path of ['/privasi/', '/assets/web/posloker.png', '/assets/web/promo-5k.webp', '/assets/web/promo-qris.webp', '/assets/visitor.css', '/assets/preferences.js']) {
+  for (const path of ['/privasi/', '/assets/web/posloker.png', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js']) {
     assert.equal((await fetch(primary, path)).status, 200, path);
   }
   assert.match(robotsText, /^User-agent: \*\nAllow: \/\n/);

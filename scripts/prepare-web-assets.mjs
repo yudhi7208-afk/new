@@ -15,7 +15,7 @@ for (const file of await readdir(images + 'cities')) {
       .webp({ quality: 79 }).toFile(output + 'cities/' + slug + '-' + width + '.webp');
   }
 }
-for (const id of ['5k', 'qris']) {
+for (const id of ['5k', 'qris', 'guru', 'media-sosial']) {
   await sharp(dir + 'assets/promo/posloker-promo-' + id + '-1122x1402.png')
     .resize({ width: 896 }).webp({ quality: 86 }).toFile(output + 'promo-' + id + '.webp');
 }
