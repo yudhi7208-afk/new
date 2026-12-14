@@ -133,7 +133,10 @@
 
   window.poslokerShowHomepagePromo = function (fallback) {
     if (attempted || location.hash === '#pilih-paket') return false;
-    try { if (sessionStorage.getItem(key)) return false; } catch (error) {}
+    try {
+      if (sessionStorage.getItem(key)) return false;
+      if (localStorage.getItem('pl-preferences-v1') === 'allow' && Number(localStorage.getItem('pl-promo-until')) > Date.now()) return false;
+    } catch (error) {}
     attempted = true;
     var settled = false;
     function finish(loaded) {
@@ -148,7 +151,10 @@
       if (!loaded) { fallback(); return; }
       try { dialog.showModal(); } catch (error) { fallback(); return; }
       close.focus({ preventScroll: true });
-      try { sessionStorage.setItem(key, '1'); } catch (error) {}
+      try {
+        sessionStorage.setItem(key, '1');
+        if (localStorage.getItem('pl-preferences-v1') === 'allow') localStorage.setItem('pl-promo-until', String(Date.now() + 86400000));
+      } catch (error) {}
       renderToggle();
       if (!saveData) loadSlide(slides[1]);
       queueRotation();

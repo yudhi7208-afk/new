@@ -5,10 +5,10 @@ import { runInNewContext } from 'node:vm';
 const html = await readFile(new URL('../public/pembayaran/index.html', import.meta.url), 'utf8');
 const script = await readFile(new URL('../public/checkout/checkout.js', import.meta.url), 'utf8');
 const qrPath = '/checkout/qris-nusa-digital-20261124.jpg';
-const quote = { id: 'example', city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
+const quote = { id: 'quote_'+'a'.repeat(32), city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
 
-async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true } = {}) {
+async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [] } = {}) {
   const els = new Map([...html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)].map(([tag, id]) => {
     const attrs = new Map(), handlers = {};
     return [id, {
@@ -30,9 +30,11 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
     document: { getElementById:$, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
     navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package=komplit':'', hash:'' },
     crypto, Intl, URLSearchParams, AbortController, Date:TestDate, clearTimeout(){}, clearInterval(){}, setTimeout(){}, setInterval(callback){tick=callback;}, addEventListener(){},
-    async fetch(path) {
+    sessionStorage: { getItem:k => storage.get(k), setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k) },
+    async fetch(path, options) {
       if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog:{cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[{id:'komplit',name:'Paket Komplit'}]}},payment:{limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
       assert.equal(path,'/api/checkout/quote');
+      requests.push(JSON.parse(options.body));
       return Response.json({ preview, quote:{ ...quote,...price,expiresAt:expire?Date.now()-10000:quote.expiresAt } });
     },
   });
@@ -42,7 +44,14 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
   return { $, written, expireQuote() { time=quote.expiresAt+1; tick(); } };
 }
 
-const paid = await load();
+const storage = new Map(), requests = [];
+const paid = await load({ storage, requests });
+assert.equal(paid.$('promoEmailField').hidden, false);
+assert.equal((await load({preview:true})).$('promoEmailField').hidden, true);
+await load({ storage, requests });
+assert.equal(requests[0].resumeId, undefined);
+assert.equal(requests[1].resumeId, quote.id);
+assert.equal(storage.size, 1);
 assert.equal(paid.$('qrisCard').hidden,false);
 assert.equal(paid.$('qrisImage').src,qrPath);
 assert.equal(paid.$('downloadQris').href,qrPath);

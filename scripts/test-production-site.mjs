@@ -57,10 +57,32 @@ try {
     if (html.includes('property="og:url"')) assert.ok(html.includes('property="og:url" content="' + primary + page.path + '"'));
     assert.ok(!html.includes('<aside class="migration-preview"') && !html.includes('Checkout Cloudflare hanya simulasi.'));
     assert.ok(!html.includes("item.id !== 'komplit-plus'"), 'The package popup must not hide an offered Plus package.');
+    assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
+    assert.ok(html.includes('href="/privasi/"'));
+    assert.doesNotMatch(html, /<img [^>]*city-placeholder|--location-image:url\('[^']*\/cities\/[^']*\.(?:jpg|png)'/);
+    for (const ld of html.matchAll(/<script type="application\/ld\+json">(.+?)<\/script>/gs)) {
+      for (const item of JSON.parse(ld[1])['@graph'] || []) {
+        if (item['@type'] === 'Organization') assert.equal(item.logo.url, primary + '/assets/web/posloker.png');
+      }
+    }
+    if (page.path.startsWith('/area/') && page.path !== '/area/') {
+      assert.match(html, /<section class="city-pricing" id="paket-kota"/);
+      assert.ok((html.match(/href="#paket-kota"/g) || []).length >= 2);
+      assert.doesNotMatch(html, /href="\/pembayaran\/\?city=[^"&]+"/);
+      assert.match(html, /href="\/pembayaran\/\?city=[^"]+&amp;package=contoh"/);
+      assert.match(html, /name="description" content="[^"]+Bayar lewat QRIS\."/);
+    }
     assert.ok(!html.includes(payout.bankAccount) && !html.includes(payout.bankHolder), 'Private bank data does not enter the public page.');
   }
   const robots = await fetch(primary, '/robots.txt');
   const robotsText = await robots.text();
+  const recovered = await fetch(primary, '/pembayaran/?city=Tangerang+Selatan');
+  assert.equal(recovered.status, 302);
+  assert.equal(recovered.headers.get('Location'), primary + '/area/tangerang-selatan/#paket-kota');
+  assert.equal((await fetch(primary, '/pembayaran/?city=Medan&package=contoh')).status, 200);
+  for (const path of ['/privasi/', '/assets/web/posloker.png', '/assets/web/promo-5k.webp', '/assets/web/promo-qris.webp', '/assets/visitor.css', '/assets/preferences.js']) {
+    assert.equal((await fetch(primary, path)).status, 200, path);
+  }
   assert.match(robotsText, /^User-agent: \*\nAllow: \/\n/);
   for (const path of ['/admin', '/api/', '/checkout/', '/pembayaran', '/konfirmasi-pembayaran', '/wp-admin', '/wp-login.php']) assert.ok(robotsText.includes('Disallow: ' + path + '\n'));
   assert.ok(robotsText.endsWith('Sitemap: ' + primary + '/sitemap.xml\n'));

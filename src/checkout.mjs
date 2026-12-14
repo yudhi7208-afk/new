@@ -181,10 +181,24 @@ function quoteDto(quote) {
 async function createQuote(request, db, session, settings) {
   csrf(request.headers.get('X-CSRF-Token'), session);
   const input = await readJson(request);
-  if (Object.keys(input).some(key => !['city','packageId'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
+  if (Object.keys(input).some(key => !['city','packageId','resumeId'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
   const city = simpleText(input.city, 100, true), packageId = simpleText(input.packageId, 100, true);
   const selected = selectedPackage(settings, city, packageId);
   await rate(request, db, 'quote', 20, 200);
+  // Never silently replace an amount somebody may already have paid on reload.
+  if (Object.hasOwn(input, 'resumeId')) {
+    if (typeof input.resumeId !== 'string' || !QUOTE_ID.test(input.resumeId)) throw new HttpError(400, 'Referensi penawaran tidak valid.');
+    const current = await db.prepare(`SELECT * FROM checkout_quotes
+      WHERE id=? AND session_hash=? AND city=? AND package_id=? AND is_test=?
+        AND expires_at>? AND consumed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM checkout_submissions WHERE quote_id=checkout_quotes.id)`)
+      .bind(input.resumeId, session.token_hash, city, selected.id, settings.preview ? 1 : 0, now()).first();
+    if (!current || current.base_amount !== selected.price || current.package_name !== selected.name ||
+        current.features_json !== JSON.stringify(selected.features)) {
+      throw new HttpError(410, 'Penawaran sebelumnya tidak lagi tersedia. Jika sudah bayar, jangan bayar ulang. Hubungi admin untuk pengecekan.');
+    }
+    return json({ quote: quoteDto(current), preview: settings.preview });
+  }
   const starting = crypto.getRandomValues(new Uint8Array(1))[0] % 99;
   for (let attempt = 0; attempt < (selected.price ? 99 : 1); attempt++) {
     const unique = selected.price ? (starting + attempt) % 99 + 1 : 0;
@@ -318,7 +332,7 @@ async function removeOwnUploads(env, keys) {
 async function submit(request, env, db, session, settings) {
   await rate(request, db, 'submit', 5, 50);
   const form = await readForm(request);
-  const allowed = ['quoteId','csrfToken','idempotencyKey','customerName','whatsapp','email','adText','caption','notes','proof','materials','video','consent','website'];
+  const allowed = ['quoteId','csrfToken','idempotencyKey','customerName','whatsapp','email','adText','caption','notes','proof','materials','video','consent','promoEmail','website'];
   if ([...form.keys()].some(key => !allowed.includes(key))) throw new HttpError(400, 'Isian formulir tidak diizinkan.');
   csrf(formValue(form, 'csrfToken', 64, true), session);
   if (request.headers.has('X-CSRF-Token')) csrf(request.headers.get('X-CSRF-Token'), session);
@@ -334,6 +348,13 @@ async function submit(request, env, db, session, settings) {
   if (formValue(form, 'consent', 10, true) !== '1' || formValue(form, 'website', 200)) throw new HttpError(400, 'Periksa persetujuan dan isian formulir.');
   const customerName = simpleText(formValue(form, 'customerName', 120, true), 120, true);
   const whatsapp = phone(formValue(form, 'whatsapp', 30, true)), contactEmail = email(formValue(form, 'email', 254));
+  const promoEmail = formValue(form, 'promoEmail', 1);
+  if (promoEmail && (promoEmail !== '1' || !contactEmail || settings.preview)) throw new HttpError(400, 'Periksa email dan pilihan promosi.');
+  // The creation event is stored atomically with its order, address and time.
+  // Only explicit, versioned opt-ins count; legacy orders convey no permission.
+  const createdReason = settings.preview ? 'Pesanan simulasi dibuat'
+    : promoEmail === '1' ? 'Pesanan baru dibuat · Setuju menerima email promosi PosLoker (v1)'
+    : 'Pesanan baru dibuat · Tanpa persetujuan email promosi';
   const adText = formValue(form, 'adText', 2000), caption = formValue(form, 'caption', 500), notes = formValue(form, 'notes', 500);
   // A displayed quote keeps the upload terms captured when it was created,
   // even if the owner changes the proof limit before this form is submitted.
@@ -368,7 +389,7 @@ async function submit(request, env, db, session, settings) {
     for (const file of files) statements.push(db.prepare(`INSERT INTO commerce_files(id,order_id,kind,position,original_name,mime,storage_key,sha256,byte_count,created_at)
       SELECT ?,id,?,?,?,?,?,?,?,? FROM commerce_orders WHERE id=?`).bind(file.id, file.kind, file.position, file.originalName, file.mime, file.key, file.sha256, file.bytes.length, timestamp, orderId));
     statements.push(db.prepare(`INSERT INTO commerce_events(id,order_id,admin_id,action,previous_status,status,previous_note,note,reason,revision,created_at)
-      SELECT ?,id,NULL,'created','','pending','','',?,0,? FROM commerce_orders WHERE id=?`).bind(crypto.randomUUID(), quote.is_test ? 'Pesanan simulasi dibuat' : 'Pesanan baru dibuat', timestamp, orderId));
+      SELECT ?,id,NULL,'created','','pending','','',?,0,? FROM commerce_orders WHERE id=?`).bind(crypto.randomUUID(), createdReason, timestamp, orderId));
     statements.push(db.prepare('UPDATE checkout_quotes SET consumed_at=? WHERE id=? AND EXISTS(SELECT 1 FROM commerce_orders WHERE id=?)').bind(timestamp, quoteId, orderId));
     statements.push(db.prepare('UPDATE checkout_code_reservations SET expires_at=? WHERE quote_id=? AND EXISTS(SELECT 1 FROM commerce_orders WHERE id=?)').bind(timestamp + 24 * HOUR, quoteId, orderId));
     statements.push(db.prepare("UPDATE checkout_submissions SET state='complete',order_id=? WHERE claim_id=? AND state='processing' AND EXISTS(SELECT 1 FROM commerce_orders WHERE id=?)").bind(orderId, claimId, orderId));

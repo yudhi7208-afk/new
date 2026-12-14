@@ -2,7 +2,7 @@ import { handleAuth, requireAdmin, HttpError } from './admin-auth.mjs';
 import { handleOrders, json } from './admin-orders.mjs';
 import { handleCheckout } from './checkout.mjs';
 import { handleBusiness } from './admin-business.mjs';
-import { handlePublicSite } from './public-site.mjs';
+import { handlePublicSite, pageDefault } from './public-site.mjs';
 import { handleLegacyReceipt } from './legacy-receipt.mjs';
 import { PRIMARY_ORIGIN, WWW_HOST, handleSiteMetadata } from './site-policy.mjs';
 
@@ -68,6 +68,12 @@ export default {
     }
     if (url.pathname.startsWith('/pembayaran/') || url.pathname.startsWith('/checkout/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return protect(json({ error: 'Metode tidak diizinkan.' }, 405));
+      // Recover older shared links that only supplied the city, never receipts.
+      if (url.pathname === '/pembayaran/' && !url.searchParams.has('order') && !url.searchParams.has('key') && !url.searchParams.get('package')) {
+        const city = (url.searchParams.get('city') || '').trim().toLowerCase().replace(/\s+/g, '-');
+        const path = '/area/' + city + '/';
+        if (city && pageDefault(path)) return protect(Response.redirect(url.origin + path + '#paket-kota', 302));
+      }
       return protect(await env.ASSETS.fetch(request));
     }
     if (url.pathname.startsWith('/api/checkout/')) {

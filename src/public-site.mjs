@@ -2,6 +2,7 @@ import { PAGE_DEFAULTS, DATA_DEFAULTS, PAYMENT_DEFAULTS, SITE_DEFAULTS } from '.
 import { readBusinessSettings } from './admin-business.mjs';
 import { PRIMARY_ORIGIN, siteMode, canIndex } from './site-policy.mjs';
 
+const visitorLinks = '<div class="container pl-visitor"><a href="/privasi/">Kebijakan Privasi</a><a href="/privasi/#penafian">Penafian</a><a href="/privasi/#kuki">Pengaturan Kuki</a></div>';
 const pages = new Map(PAGE_DEFAULTS.map(page => [page.path, page]));
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const scriptJson = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -37,6 +38,16 @@ export function packageCards(city, packages) {
     item.features.map(feature => '<li>' + escape(feature) + '</li>').join('') + '</ul>' +
     '<a class="button button--full" href="/pembayaran/?' + escape(new URLSearchParams({ city, package: item.id }).toString()) + '">Order Sekarang →</a></article>').join('');
 }
+const logo = PRIMARY_ORIGIN + '/assets/web/posloker.png';
+const hero = '/wp-content/uploads/2026/10/posloker-hero-rekrutmen-web.webp';
+const cityImage = /\/images\/cities\/([a-z-]+)\.(?:jpg|png)$/;
+
+function cityImagePath(path, size) {
+  const slug = cityImage.exec(path)?.[1];
+  if (slug) return '/assets/web/cities/' + slug + '-' + size + '.webp';
+  return path.endsWith('/city-placeholder.svg') ? hero : path;
+}
+
 function contactList(site) {
   return (site.contactEmail ? '<li><a href="mailto:' + escape(site.contactEmail) + '">' + escape(site.contactEmail) + '</a></li>' : '') +
     (site.instagramUrl ? '<li><a href="' + escape(site.instagramUrl) + '" target="_blank" rel="noopener noreferrer">Instagram</a></li>' : '') +
@@ -47,7 +58,10 @@ export function publicStructuredData(page, content, settings) {
   const packages = publicPackages(settings.catalog, page.label);
   function visit(value) {
     if (!value || typeof value !== 'object') return;
-    if (value['@type'] === 'Organization') value.telephone = '+' + settings.payout.whatsapp;
+    if (value['@type'] === 'Organization') {
+      value.telephone = '+' + settings.payout.whatsapp;
+      value.logo = { '@type': 'ImageObject', url: logo, width: 320, height: 320 };
+    }
     if (value['@type'] === 'Service') {
       value.name = content.heading; value.description = content.description;
       value.offers = packages.map(item => ({ '@type': 'Offer', name: item.name, price: String(item.price), priceCurrency: 'IDR', availability: 'https://schema.org/InStock', url: 'https://posloker.my.id' + page.path }));
@@ -61,7 +75,38 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   const site = { ...SITE_DEFAULTS, ...settings.site };
   const data = { ...DATA_DEFAULTS, pricing: settings.catalog.pricing, whatsapp: settings.payout.whatsapp, paymentUrl: '/pembayaran/' };
   const payment = { ...PAYMENT_DEFAULTS, pricing: paymentPricing(settings.catalog), currentCity: page.path.startsWith('/area/') && page.path !== '/area/' ? page.label : '', checkoutUrl: '/pembayaran/', confirmationUrl: '/pembayaran/', autoWhatsapp: false };
+  const isCity = page.path.startsWith('/area/') && page.path !== '/area/';
+  const packages = isCity ? publicPackages(settings.catalog, page.label) : [];
+  const start = packages.length ? currency.format(Math.min(...packages.map(item => item.price))).replace(/\s/g, '') : '';
+  if (start && content.description === page.description) {
+    content = { ...content, description: 'Pasang lowongan kerja di ' + page.label + ' mulai ' + start + '. Bandingkan ' + packages.length + ' paket posting Instagram dan Facebook di PosLoker. Bayar lewat QRIS.' };
+  }
+  let socialImage = false;
   const rewriter = new HTMLRewriter()
+    .on('meta[property="og:image"]', { element() { socialImage = true; } })
+    .on('head', { element(el) {
+      el.onEndTag(end => {
+        if (!socialImage) end.before('<meta property="og:image" content="' + logo + '"><meta property="og:image:alt" content="PosLoker"><meta name="twitter:image" content="' + logo + '">', { html: true });
+      });
+      el.append('<link rel="stylesheet" href="/assets/visitor.css"><script defer src="/assets/preferences.js"></script>', { html: true });
+    } })
+    .on('img', { element(el) {
+      const src = el.getAttribute('src') || '';
+      const next = cityImagePath(src, 560);
+      if (src !== next) {
+        el.setAttribute('src', next);
+        el.setAttribute('width', '560');
+        el.setAttribute('height', '350');
+      } else if (src.endsWith('/logo-posloker.png')) {
+        el.setAttribute('width', '178');
+        el.setAttribute('height', '70');
+      }
+    } })
+    .on('.location-hero', { element(el) {
+      const style = el.getAttribute('style') || '';
+      el.setAttribute('style', style.replace(/url\('([^']+)'\)/, (_, src) => "url('" + cityImagePath(src, 1280) + "')"));
+    } })
+    .on('.site-footer', { element: el => el.append(visitorLinks, { html: true }) })
     .on('meta[name="robots"]', { element: el => el.setAttribute('content', index ? 'index, follow' : 'noindex, nofollow') })
     .on('link[rel="canonical"]', { element: el => el.setAttribute('href', PRIMARY_ORIGIN + page.path) })
     .on('meta[property="og:url"]', { element: el => el.setAttribute('content', PRIMARY_ORIGIN + page.path) })
@@ -88,7 +133,19 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   // Preserve source emphasis while fields have their original values.
   if (content.heading !== page.heading) rewriter.on(page.selectors.heading, { element: el => el.setInnerContent(content.heading) });
   if (content.intro !== page.intro) rewriter.on(page.selectors.intro, { element: el => el.setInnerContent(content.intro) });
-  if (page.path.startsWith('/area/') && page.path !== '/area/') rewriter.on('.city-package-grid', { element: el => el.setInnerContent(packageCards(page.label, publicPackages(settings.catalog, page.label)), { html: true }) });
+  if (isCity) {
+    rewriter.on('.city-pricing', { element(el) {
+      el.setAttribute('id', 'paket-kota');
+      el.setAttribute('tabindex', '-1');
+    } })
+      .on('.order-aside a.button,.location-hero__copy a.button,.site-header a[href="/#pilih-paket"]', {
+        element: el => el.setAttribute('href', '#paket-kota')
+      })
+      .on('.city-package-grid', { element: el => el.setInnerContent(packageCards(page.label, packages), { html: true }) });
+    if (start && content.intro === page.intro) {
+      rewriter.on(page.selectors.intro, { element: el => el.setInnerContent('Pasang lowongan di ' + page.label + ' mulai ' + start + '. Pilih dari ' + packages.length + ' paket sesuai kebutuhan rekrutmen Anda.') });
+    }
+  }
   return rewriter.transform(asset);
 }
 export async function handlePublicSite(request, env, url) {

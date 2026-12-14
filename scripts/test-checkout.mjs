@@ -182,6 +182,12 @@ try {
   assert.ok(first.uniqueCode >= 1 && first.uniqueCode <= 99);
   assert.equal(first.amount, first.baseAmount + first.uniqueCode);
   assert.notEqual(first.uniqueCode, second.uniqueCode, 'Active paid quotes must reserve distinct payment codes');
+  const resume = { city: first.city, packageId: first.packageId, resumeId: first.id };
+  const resumed = await (await api(env, '/api/checkout/quote', resume, user)).json();
+  assert.deepEqual(resumed.quote, first, 'A reload keeps the same active code, amount and expiry.');
+  const otherSession = await session(env, '203.0.113.36');
+  await rejected(() => api(env, '/api/checkout/quote', resume, otherSession), 410);
+  await rejected(() => api(env, '/api/checkout/quote', { ...resume, city: 'Gratis Sintetis' }, user), 410);
   const free = await quote(env, user, 'Gratis Sintetis');
   assert.equal(free.amount, 0); assert.equal(free.uniqueCode, 0);
   assert.equal(count(env, 'checkout_code_reservations'), 2);
@@ -299,6 +305,14 @@ try {
   assert.equal(liveSaved.order.isTest, false); assert.match(liveSaved.order.orderNumber, /^CF-\d{6}-/);
   assert.ok(!decodeURIComponent(liveSaved.whatsappUrl).includes('SIMULASI'));
   assertAdminOrderLink(liveSaved, liveCustomerName);
+  const reason = id => live.CUSTOMER_DB.sqlite.prepare("SELECT reason FROM commerce_events WHERE order_id=? AND action='created'").get(id).reason;
+  assert.match(reason(liveSaved.order.id), /Tanpa persetujuan/);
+  const opted = await quote(live, liveUser);
+  await rejected(() => api(live, '/api/checkout/submit', form(liveUser, opted, { promoEmail:'1', email:'' }), liveUser), 400);
+  await rejected(() => api(live, '/api/checkout/submit', form(liveUser, opted, { promoEmail:'x' }), liveUser), 400);
+  const optedOrder = await (await api(live, '/api/checkout/submit', form(liveUser, opted, { promoEmail:'1' }), liveUser)).json();
+  assert.match(reason(optedOrder.order.id), /Setuju menerima email promosi PosLoker \(v1\)/);
+  await rejected(() => api(live, '/api/checkout/quote', { city: opted.city, packageId: opted.packageId, resumeId: opted.id }, liveUser), 410);
 
   const sessionLimited = fixture('live');
   for (let index = 0; index < 20; index++) await session(sessionLimited, '203.0.113.100', false);

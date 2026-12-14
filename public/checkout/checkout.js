@@ -47,6 +47,9 @@
     return item ? { city, item } : null;
   }
   function renderSelection() {
+    const requested = state.catalog?.cities.find(c => slug(c.name) === slug(initial.get('city') || ''));
+    $('choosePackage').href = requested ? '/?kota=' + encodeURIComponent(requested.name) + '#pilih-paket' : '/#pilih-paket';
+    if (requested) text('choosePackage', 'Pilih paket ' + requested.name + ' →');
     $('orderSelectionNotice').hidden = Boolean(state.selection);
     text('summaryCity', selectedCity()?.name); text('summaryPackage', selectedPackage()?.name);
     updateButtons();
@@ -109,6 +112,10 @@
     if (!state.preview) text('modeNotice', quote?.baseAmount === 0 ? 'Paket gratis tidak memerlukan pembayaran. Periksa kembali data dan materi sebelum dikirim.' : 'Periksa kembali data dan materi sebelum dikirim. Konfirmasi pembayaran akan diperiksa secara manual.');
   }
   function renderMode() {
+    $('promoEmailField').hidden = state.preview;
+    if (state.preview) $('promoEmail').checked = false;
+    const support = state.payment?.whatsapp;
+    if (/^62\d{8,13}$/.test(support)) $('paidHelpLink').href = 'https://wa.me/' + support;
     $('summaryTestBadge').hidden = !state.preview; $('receiptTestBadge').hidden = !state.preview;
     $('receiptWarning').hidden = !state.preview; $('accessNotice').hidden = !state.preview || state.canSubmit;
     document.title = state.preview ? 'Simulasi Pemesanan — PosLoker' : 'Pemesanan — PosLoker';
@@ -154,7 +161,8 @@
   }
   function updateExpiry() {
     if (!state.quote) { text('quoteExpiry', '', ''); return; }
-    state.quoteExpired = expiry(state.quote.expiresAt) <= Date.now();
+    state.quoteExpired = state.quoteExpired || expiry(state.quote.expiresAt) <= Date.now();
+    $('paidHelp').hidden = state.preview || !state.quoteExpired || !state.quote.baseAmount;
     $('quoteExpiry').classList.toggle('expired', state.quoteExpired);
     if (state.quoteExpired) {
       text('quoteExpiry', 'Penawaran berakhir. Perbarui sebelum melanjutkan.');
@@ -179,6 +187,12 @@
     $('freeSection').hidden = quote.baseAmount !== 0;
     configureUploads(); updateExpiry(); clearInterval(quoteTimer); quoteTimer = setInterval(updateExpiry, 1000);
   }
+  function quoteKey() {
+    return 'pl-quote:' + [state.preview, selectedCity().name, selectedPackage().id].join(':');
+  }
+  function forgetQuote() {
+    try { sessionStorage.removeItem(quoteKey()); } catch {}
+  }
   async function requestQuote({ resetAttempt = true } = {}) {
     const city = selectedCity(), item = selectedPackage();
     if (!city || !item) { renderSelection(); return; }
@@ -189,13 +203,22 @@
     message('quoteError', ''); message('submissionError', ''); $('quoteLoading').hidden = false; $('freeSection').hidden = true; $('refreshQuoteButton').hidden = true;
     for (const id of ['summaryBase', 'summaryCode', 'summaryAmount']) text(id, '—'); text('summaryCity', city.name); text('summaryPackage', item.name); text('quoteExpiry', '', ''); updateButtons();
     try {
-      const result = await api('/api/checkout/quote', { method: 'POST', body: { city: city.name, packageId: item.id } });
+      const body = { city: city.name, packageId: item.id };
+      try {
+        const saved = sessionStorage.getItem(quoteKey());
+        if (saved && /^quote_[a-f0-9]{32}$/.test(saved)) body.resumeId = saved;
+      } catch {}
+      const result = await api('/api/checkout/quote', { method: 'POST', body });
       if (ticket !== state.quoteTicket) return;
       const quote = result.quote;
       if (result.preview !== state.preview || !quote || quote.city !== city.name || quote.packageId !== item.id || !quote.id || !expiry(quote.expiresAt) || ![quote.baseAmount, quote.uniqueCode, quote.amount].every(Number.isSafeInteger)) throw new Error('Penawaran dari server belum dapat digunakan. Muat ulang halaman.');
+      if (quote.baseAmount > 0) {
+        try { sessionStorage.setItem(quoteKey(), quote.id); } catch {}
+      }
       state.quote = quote; renderQuote();
     } catch (error) {
       if (ticket !== state.quoteTicket) return;
+      $('paidHelp').hidden = state.preview;
       message('quoteError', error.message); $('refreshQuoteButton').hidden = false;
       if ([401, 403].includes(error.status)) { $('expiredNotice').hidden = false; if (state.preview) { state.canSubmit = false; $('accessNotice').hidden = false; text('quoteError', 'Akses simulasi belum tersedia. Masuk ke admin lalu pilih “Periksa akses kembali”.'); } }
     } finally { if (ticket === state.quoteTicket) { $('quoteLoading').hidden = true; updateButtons(); } }
@@ -266,10 +289,12 @@
     if (!state.quote || state.quoteExpired) throw new Error('Penawaran berakhir. Perbarui sesi dan penawaran sebelum mengirim.');
     if (!$('customerName').value.trim()) throw new Error('Isi nama pemesan terlebih dahulu.');
     if ($('customerWhatsapp').value.replace(/\D/g, '').length < 10) throw new Error('Periksa nomor WhatsApp; gunakan nomor yang lengkap.');
-    if (!$('consent').checked) throw new Error('Centang persetujuan simulasi setelah memeriksa data.');
+    if (!$('consent').checked) throw new Error('Centang pernyataan setelah memeriksa data dan materi.');
+    if (!state.preview && $('promoEmail').checked && !$('customerEmail').value.trim()) throw new Error('Isi email atau hapus centang promosi untuk melanjutkan.');
     const files = validateFiles(), form = new FormData();
     form.append('quoteId', state.quote.id); form.append('csrfToken', state.csrfToken); form.append('idempotencyKey', state.idempotencyKey);
     for (const [key, id] of [['customerName', 'customerName'], ['whatsapp', 'customerWhatsapp'], ['email', 'customerEmail'], ['adText', 'adText'], ['caption', 'caption'], ['notes', 'notes'], ['website', 'website']]) form.append(key, $(id).value.trim());
+    if (!state.preview && $('promoEmail').checked) form.append('promoEmail', '1');
     form.append('consent', '1'); if (files.proof) form.append('proof', files.proof); for (const file of files.images) form.append('materials', file); if (files.video) form.append('video', files.video);
     return form;
   }
@@ -299,6 +324,7 @@
     const order = result?.order;
     if (!order || !order.id || order.isTest !== state.preview) throw Object.assign(new Error('Hasil pesanan belum dapat dipastikan. Hubungi pengelola sebelum mencoba lagi.'), { uncertain: true });
     if (typeof order.id !== 'string' || !/^cf_[a-f0-9]{32}$/.test(order.id) || (result.receiptKey !== undefined && (typeof result.receiptKey !== 'string' || !/^[a-f0-9]{64}$/.test(result.receiptKey)))) throw Object.assign(new Error('Tautan ringkasan belum dapat dipastikan. Hubungi pengelola sebelum mencoba lagi.'), { uncertain: true });
+    if (state.quote) forgetQuote();
     if (result.receiptKey) state.receiptKey = result.receiptKey;
     else if (state.receiptId && state.receiptId !== order.id) state.receiptKey = '';
     if (state.receiptKey) text('receiptDescription', (state.preview ? 'Data telah diterima di Cloudflare dan dapat diperiksa melalui panel pengelola.' : 'Materi dan konfirmasi Anda akan diperiksa oleh tim PosLoker.') + ' Simpan tautan halaman ini untuk memeriksa status nanti. Tautan ini bersifat pribadi.');
@@ -322,6 +348,7 @@
   }
   async function renewSession() {
     if (state.submitting || state.uncertain) return; $('renewSessionButton').disabled = true;
+    forgetQuote();
     try { await loadSession(); clearAttempt(); setStep(1); await requestQuote(); if (state.quote) notice('Sesi diperbarui. Periksa ringkasan order dan nominal sebelum melanjutkan.'); }
     catch (error) { message('submissionError', error.message); }
     finally { $('renewSessionButton').disabled = false; updateButtons(); }
@@ -331,7 +358,7 @@
   $('closePaymentDialogButton').addEventListener('click', () => closePaymentDialog());
   $('acknowledgePaymentButton').addEventListener('click', () => closePaymentDialog());
   $('paymentDialog').addEventListener('cancel', event => { event.preventDefault(); closePaymentDialog(); });
-  $('refreshQuoteButton').addEventListener('click', async () => { try { await loadSession(); await requestQuote(); } catch (error) { message('quoteError', error.message); } });
+  $('refreshQuoteButton').addEventListener('click', async () => { try { forgetQuote(); await loadSession(); await requestQuote(); } catch (error) { message('quoteError', error.message); } });
   $('continueButton').addEventListener('click', () => { updateExpiry(); if (!state.quote || state.quoteExpired) return; setStep(2); $('confirmationTitle').focus({ preventScroll: true }); $('confirmationStep').scrollIntoView({ behavior: 'auto', block: 'start' }); });
   $('backToPackageButton').addEventListener('click', () => { if (!state.submitting && !state.uncertain) { setStep(1); $('packageTitle').focus({ preventScroll: true }); $('packageStep').scrollIntoView({ behavior: 'auto', block: 'start' }); } });
   $('orderForm').addEventListener('submit', event => { event.preventDefault(); submitOrder(); });

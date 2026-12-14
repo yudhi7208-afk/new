@@ -155,10 +155,10 @@ img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
 				<h2>Empat langkah untuk <span>menjangkau kandidat.</span></h2>
 			</div>
 			<div class="steps">
-				<article><b>01</b><div class="step-icon">⌖</div><h3>Pilih Kota</h3><p>Tentukan lokasi kandidat yang ingin Anda jangkau.</p></article>
-				<article><b>02</b><div class="step-icon">＋</div><h3>Pilih Kanal</h3><p>Gabungkan Instagram, Page, atau grup Facebook.</p></article>
-				<article><b>03</b><div class="step-icon">▤</div><h3>Kirim Materi</h3><p>Isi detail lowongan dan unggah poster perusahaan.</p></article>
-				<article><b>04</b><div class="step-icon">✓</div><h3>Terima Bukti</h3><p>Kami publikasikan dan kirimkan bukti tayang.</p></article>
+				<article><b>01</b><div class="step-icon">⌖</div><h3>Pilih Kota &amp; Paket</h3><p>Tentukan lokasi lowongan dan pilih paket sesuai kebutuhan.</p></article>
+				<article><b>02</b><div class="step-icon">▦</div><h3>Bayar via QRIS</h3><p>Periksa pesanan, lalu bayar sesuai total, termasuk kode unik.</p></article>
+				<article><b>03</b><div class="step-icon">↑</div><h3>Kirim Bukti &amp; Materi</h3><p>Unggah bukti pembayaran dan kirim poster atau teks lowongan.</p></article>
+				<article><b>04</b><div class="step-icon">✓</div><h3>Terima Bukti Tayang</h3><p>Setelah verifikasi, kami publikasikan lowongan dan kirimkan bukti tayang.</p></article>
 			</div>
 		</div>
 	</section>
@@ -380,7 +380,7 @@ img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
 (function () {
  'use strict';
  var popup = document.getElementById('pl-posting-hours');
- if (!popup || typeof popup.showModal !== 'function') return;
+ if (!popup || typeof popup.showModal !== 'function' || location.hash || new URLSearchParams(location.search).has('kota')) return;
  var now = new Date();
  var wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
  var minutes = wib.getUTCHours() * 60 + wib.getUTCMinutes();
@@ -420,7 +420,14 @@ img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
 #pl-order-wizard .pl-w-package:has(input:checked){background:#edf5ff;border:2px solid #0866cb}
 #pl-order-wizard ul{font-size:14px;padding-left:22px;margin:10px 0 0}
 #pl-order-wizard .pl-w-price{display:block;margin-top:8px;color:#0866cb;font-weight:800}
-#pl-order-wizard .pl-w-checkout{display:block;text-align:center;padding:16px;background:#0866cb;color:#fff;border-radius:10px;text-decoration:none;font-weight:800;margin-top:16px}
+#pl-order-wizard.pl-w-picking[open]{display:flex;flex-direction:column;overflow:hidden;max-width:calc(100% - 18px);max-height:92vh;max-height:92dvh;padding:0}
+#pl-order-wizard .pl-w-panel{min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px clamp(14px,4vw,24px) 0}
+#pl-order-wizard .pl-w-panel h2{font-size:clamp(19px,5vw,24px);margin:8px 0 4px}
+#pl-order-wizard .pl-w-actions{flex:none;padding:12px 16px max(14px,env(safe-area-inset-bottom));box-shadow:0 -4px 20px #09204412;border-top:1px solid #d3e3f6;background:white}
+#pl-order-wizard .pl-w-total{display:flex;gap:8px;justify-content:space-between;align-items:center;font-size:14px;line-height:1.35;margin:0 0 10px;font-weight:800}
+#pl-order-wizard .pl-w-total strong{white-space:nowrap;font-size:17px;color:#075ebd}
+#pl-order-wizard .pl-w-checkout{display:block;text-align:center;padding:13px;background:#085eb6;color:#fff;border-radius:10px;text-decoration:none;font-weight:800;line-height:1.35}
+@media(max-height:430px){#pl-order-wizard .pl-w-actions{padding-block:8px}#pl-order-wizard .pl-w-total{margin-bottom:4px}}
 #pl-order-wizard .pl-w-back{background:none;border:0;color:#0866cb;padding:8px 0}
 #pl-order-wizard :focus-visible{outline:3px solid #f5a623;outline-offset:3px}
 </style>
@@ -463,6 +470,7 @@ document.addEventListener('DOMContentLoaded', function () {
  var money = new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
  var escape = function(v){return String(v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
  function shell(title) {
+  wizard.classList.remove('pl-w-picking');
   wizard.innerHTML = '<button type="button" class="pl-w-close" aria-label="Tutup pilihan paket">×</button><h2 id="pl-w-title">'+escape(title)+'</h2>';
   wizard.querySelector('.pl-w-close').onclick = function(){wizard.close();};
  }
@@ -471,13 +479,27 @@ document.addEventListener('DOMContentLoaded', function () {
   shell('Pilih paket untuk '+option.value);
   var back = document.createElement('button'); back.type='button'; back.className='pl-w-back'; back.textContent='← Ganti kota'; back.onclick=search; wizard.appendChild(back);
   if (!items.length) { var empty=document.createElement('p');empty.textContent='Paket belum tersedia. Silakan pilih kota lain.';wizard.appendChild(empty);return; }
+  wizard.classList.add('pl-w-picking');
+  var panel=document.createElement('div'); panel.className='pl-w-panel';
+  panel.append(...wizard.childNodes); wizard.appendChild(panel);
   items.forEach(function(item,index){
    var label=document.createElement('label');label.className='pl-w-package';
    label.innerHTML='<input type="radio" name="pl-w-package" value="'+escape(item.id)+'" '+(index===0?'checked':'')+'> <strong>'+escape(item.name)+'</strong><span class="pl-w-price">'+escape(money.format(Number(item.price)))+'</span><ul>'+(item.features || []).map(function(f){return '<li>'+escape(f)+'</li>';}).join('')+'</ul>';
-   wizard.appendChild(label);
+   panel.appendChild(label);
   });
-  var checkout=document.createElement('a');checkout.className='pl-w-checkout';checkout.textContent='Checkout →';wizard.appendChild(checkout);
-  function update(){var url=new URL(poslokerData.paymentUrl || '/pembayaran/',location.origin);url.searchParams.set('city',option.value);url.searchParams.set('package',wizard.querySelector('input:checked').value);checkout.href=url.toString();}
+  var actions=document.createElement('div'); actions.className='pl-w-actions';
+  actions.innerHTML='<div class="pl-w-total" aria-live="polite"><span></span><strong></strong></div><a class="pl-w-checkout">Checkout →</a>';
+  wizard.appendChild(actions);
+  var checkout=actions.querySelector('a');
+  function update(){
+   var selected=items.find(function(item){return item.id===wizard.querySelector('input:checked').value;});
+   var url=new URL(poslokerData.paymentUrl || '/pembayaran/',location.origin);
+   url.searchParams.set('city',option.value);
+   url.searchParams.set('package',selected.id);
+   checkout.href=url.toString();
+   actions.querySelector('span').textContent=selected.name;
+   actions.querySelector('strong').textContent=money.format(selected.price);
+  }
   wizard.querySelectorAll('input').forEach(function(input){input.addEventListener('change',update);});update();
   wizard.scrollTop=0;back.focus({preventScroll:true});
  }
@@ -494,11 +516,31 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   wizard.scrollTop=0;input.focus({preventScroll:true});
  }
- function open(){if(wizard.open)return;search();wizard.showModal();wizard.querySelector('input').focus({preventScroll:true});try{sessionStorage.setItem('pl-order-wizard-seen-v1','1');}catch(e){}}
- document.addEventListener('click',function(event){if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;var link=event.target.closest('a');if(!link)return;var url=new URL(link.href,location.href);if(url.origin===location.origin && url.hash==='#pilih-paket'){event.preventDefault();open();}});
- var seen=false;try{seen=sessionStorage.getItem('pl-order-wizard-seen-v1')==='1';}catch(e){}
- function beginHomeDialogs(){var fallback=function(){if(!seen)open();};if(typeof window.poslokerShowHomepagePromo!=='function'||!window.poslokerShowHomepagePromo(fallback))fallback();}
- var hours=document.getElementById('pl-posting-hours');if(hours && hours.open){hours.addEventListener('close',beginHomeDialogs,{once:true});}else{beginHomeDialogs();}
+ function open(requested){
+  if(wizard.open)return;
+  var option=Array.from(city.options).find(function(o){return o.value && o.value===requested;});
+  if(option)packages(option);else search();
+  wizard.showModal();
+  wizard.querySelector(option?'.pl-w-back':'input').focus({preventScroll:true});
+ }
+ document.addEventListener('click',function(event){
+  if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  var link=event.target.closest('a[href]');if(!link)return;
+  var url=new URL(link.href,location.href);
+  if(url.origin===location.origin && url.hash==='#pilih-paket'){
+   event.preventDefault();open(url.searchParams.get('kota') || city.value);
+  }
+ });
+ var requested=new URLSearchParams(location.search).get('kota');
+ if(location.hash==='#pilih-paket' || (requested && !location.hash)){open(requested);return;}
+ var hours=document.getElementById('pl-posting-hours');
+ if(hours && hours.open){
+  hours.querySelector('form').addEventListener('submit',function(){
+   hours.addEventListener('close',function(){open();},{once:true});
+  });
+ }else if(!location.hash && typeof window.poslokerShowHomepagePromo==='function'){
+  window.poslokerShowHomepagePromo(function(){});
+ }
 });
 </script>
 <!-- /posloker-order-popup-v1 -->
@@ -561,8 +603,8 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
   <button class="pl-promo-close" type="button" aria-label="Tutup promosi" autofocus>×</button>
  </div>
  <a href="/#pilih-paket" class="pl-promo-stage" tabindex="-1">
-  <img data-src="/assets/promo/posloker-promo-5k-1122x1402.png" width="1122" height="1402" alt="Pasang lowongan di Instagram dan Facebook mulai Rp5.000, sesuai kota dan paket." draggable="false">
-  <img data-src="/assets/promo/posloker-promo-qris-1122x1402.png" width="1122" height="1402" alt="Bayar dengan QRIS lewat mobile banking atau e-wallet, tanpa biaya transfer antarbank." draggable="false" hidden>
+  <img data-src="/assets/web/promo-5k.webp" width="896" height="1120" alt="Pasang lowongan di Instagram dan Facebook mulai Rp5.000, sesuai kota dan paket." draggable="false">
+  <img data-src="/assets/web/promo-qris.webp" width="896" height="1120" alt="Bayar dengan QRIS lewat mobile banking atau e-wallet, tanpa biaya transfer antarbank." draggable="false" hidden>
  </a>
  <div class="pl-promo-nav" role="group" aria-label="Navigasi slide promosi">
   <button type="button" class="pl-promo-prev" aria-label="Slide sebelumnya">‹</button>
@@ -572,7 +614,7 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
  </div>
  <a href="/#pilih-paket" class="pl-promo-cta">Lihat Paket Kota →</a>
 </dialog>
-<script src="/assets/promo/homepage.js?v=3" defer></script>
+<script src="/assets/promo/homepage.js?v=4" defer></script>
 <!-- /posloker-homepage-promo-v3 -->
 </body>
 </html>
