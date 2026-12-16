@@ -32,7 +32,7 @@ export function paymentPricing(catalog) {
   return result;
 }
 export function packageCards(city, packages) {
-  return packages.map(item => '<article class="city-package-card">' +
+  return packages.map(item => '<article class="city-package-card" data-package-id="' + escape(item.id) + '">' +
     (item.badge ? '<small>' + escape(item.badge) + '</small>' : '') +
     '<h3>' + escape(item.name) + '</h3><strong>' + escape(currency.format(item.price)) + '</strong><ul>' +
     item.features.map(feature => '<li>' + escape(feature) + '</li>').join('') + '</ul>' +
@@ -89,6 +89,10 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
         if (!socialImage) end.before('<meta property="og:image" content="' + logo + '"><meta property="og:image:alt" content="PosLoker"><meta name="twitter:image" content="' + logo + '">', { html: true });
       });
       el.append('<link rel="stylesheet" href="/assets/visitor.css"><script defer src="/assets/preferences.js"></script>', { html: true });
+      if (isCity || page.path === '/') el.append('<link rel="stylesheet" href="/assets/story-picker.css">', { html: true });
+    } })
+    .on('script#posloker-main-js', { element(el) {
+      if (isCity || page.path === '/') el.before('<script src="/assets/story-picker.js"></script>', { html: true });
     } })
     .on('img', { element(el) {
       const src = el.getAttribute('src') || '';

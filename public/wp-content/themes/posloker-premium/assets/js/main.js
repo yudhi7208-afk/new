@@ -57,6 +57,7 @@
 		const cityResults = calculator.querySelector('[data-city-results]');
 		const packageList = calculator.querySelector('[data-package-list]');
 		const totalNode = calculator.querySelector('[data-total]');
+		const priceNote = calculator.querySelector('[data-price-note]');
 		const orderButton = calculator.querySelector('[data-order-button]');
 		const cityCoach = calculator.querySelector('[data-city-coach]');
 		const cityCoachOpen = calculator.querySelector('[data-city-coach-open]');
@@ -105,6 +106,7 @@
 			if (!item) return;
 
 			totalNode.textContent = formatRupiah.format(Number(item.price)).replace(/\s/g, '');
+			if (priceNote) priceNote.textContent = item.name;
 			const orderUrl = new URL(poslokerData.paymentUrl, window.location.origin);
 			orderUrl.searchParams.set('city', city.value);
 			orderUrl.searchParams.set('package', item.id);
@@ -114,26 +116,33 @@
 			calculator.dispatchEvent(new CustomEvent('posloker:package-selected', { detail: { city: city.value, package: item } }));
 		};
 
-		const renderPackages = function () {
+		const renderPackages = function (initialId) {
 			const packages = selectedPackages();
 			if (!city.value || !packages.length) {
 				packageList.innerHTML = '<div class="package-empty">Ketik dan pilih kota lokasi untuk melihat paket.</div>';
 				totalNode.textContent = '—';
+				if (priceNote) priceNote.textContent = 'Pilih kota terlebih dahulu';
 				orderButton.href = '#';
 				orderButton.textContent = 'Pilih Kota Terlebih Dahulu →';
 				orderButton.classList.add('is-disabled');
 				orderButton.setAttribute('aria-disabled', 'true');
 				return;
 			}
-			packageList.innerHTML = packages.map(function (item, index) {
+			const story = window.poslokerStoryChoice?.(packages, 'city-package', initialId);
+			packageList.innerHTML = (story ? story.remaining : packages).map(function (item, index) {
 				const features = item.features.map(function (feature) { return '<li>' + escapeHtml(feature) + '</li>'; }).join('');
 				const badge = item.badge ? '<small>' + escapeHtml(item.badge) + '</small>' : '';
 				return '<label class="package-option">' +
-					'<input type="radio" name="city-package" value="' + escapeHtml(item.id) + '"' + (index === 0 ? ' checked' : '') + '>' +
+					'<input type="radio" name="city-package" value="' + escapeHtml(item.id) + '"' + (!story && index === 0 ? ' checked' : '') + '>' +
 					'<span class="package-option__main"><b>' + escapeHtml(item.name) + '</b>' + badge + '<ul>' + features + '</ul></span>' +
 					'<strong>' + formatRupiah.format(Number(item.price)).replace(/\s/g, '') + '</strong>' +
 				'</label>';
 			}).join('');
+			if (story) packageList.prepend(story.card);
+			if (initialId) {
+				const choice = Array.from(packageList.querySelectorAll('input')).find(input => input.value === initialId);
+				if (choice) choice.checked = true;
+			}
 			orderButton.textContent = 'Order Sekarang →';
 			updateOrder();
 		};
@@ -143,20 +152,27 @@
 			citySearch.setAttribute('aria-expanded', 'false');
 		};
 
-		const chooseCity = function (option) {
+		const chooseCity = function (option, packageId) {
 			city.value = option.value;
 			citySearch.value = option.value;
 			citySearch.classList.remove('is-invalid');
 			citySearchHelp.textContent = 'Paket untuk ' + option.value + ' ditampilkan di bawah.';
 			closeCityResults();
-			renderPackages();
+			renderPackages(packageId);
 		};
 
+		city.addEventListener('posloker:wizard-choice', function (event) {
+			chooseCity(event.detail.option, event.detail.packageId);
+		});
 		city.addEventListener('change', function () {
 			renderPackages();
 		});
 		citySearch.addEventListener('input', function () {
 			const typedValue = citySearch.value.trim().toLowerCase();
+			if (city.value) {
+				city.value = '';
+				renderPackages();
+			}
 			orderButton.classList.add('is-disabled');
 			orderButton.setAttribute('aria-disabled', 'true');
 

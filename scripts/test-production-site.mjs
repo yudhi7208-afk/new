@@ -60,6 +60,11 @@ try {
     assert.ok(!html.includes("item.id !== 'komplit-plus'"), 'The package popup must not hide an offered Plus package.');
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
+    if (page.path !== '/area/') {
+      assert.ok(html.includes('href="/assets/story-picker.css"'), page.path);
+      const picker = html.indexOf('src="/assets/story-picker.js"');
+      assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
+    }
     if (page.path === '/') {
       assert.deepEqual(Array.from(html.matchAll(/data-src="(\/assets\/web\/promo-[^"]+)"/g), match => match[1]), promoSlides);
       assert.ok(html.includes('>1 / ' + promoSlides.length + '</span>'));
@@ -72,6 +77,8 @@ try {
     }
     if (page.path.startsWith('/area/') && page.path !== '/area/') {
       assert.match(html, /<section class="city-pricing" id="paket-kota"/);
+      assert.deepEqual([...html.matchAll(/data-package-id="(story-\d+x)"/g)].map(m => m[1]),
+        ['story-1x', 'story-3x', 'story-7x', 'story-10x'], page.path);
       assert.deepEqual([...html.matchAll(/&amp;package=(story-\d+x)"/g)].map(m => m[1]),
         ['story-1x', 'story-3x', 'story-7x', 'story-10x'], page.path);
       assert.match(html, /<li>Info Instagram: [^<]*24 jam/);
@@ -88,7 +95,7 @@ try {
   assert.equal(recovered.status, 302);
   assert.equal(recovered.headers.get('Location'), primary + '/area/tangerang-selatan/#paket-kota');
   assert.equal((await fetch(primary, '/pembayaran/?city=Medan&package=contoh')).status, 200);
-  for (const path of ['/privasi/', '/assets/web/posloker.png', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js']) {
+  for (const path of ['/privasi/', '/assets/web/posloker.png', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
     assert.equal((await fetch(primary, path)).status, 200, path);
   }
   assert.match(robotsText, /^User-agent: \*\nAllow: \/\n/);
