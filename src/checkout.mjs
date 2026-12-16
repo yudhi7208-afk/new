@@ -1,4 +1,5 @@
 import { HttpError, requireAdmin } from './admin-auth.mjs';
+import { withStoryPackages } from './story-packages.mjs';
 
 // Public checkout contains no source customer data or runtime settings.
 const COOKIE = '__Host-posloker-checkout';
@@ -118,7 +119,7 @@ async function config(db) {
     ['bankName','bankAccount','bankHolder','whatsapp'].some(key => typeof payout[key] !== 'string') || !/^\d{10,15}$/.test(payout.whatsapp)) throw new HttpError(503, 'Pengaturan pembayaran belum siap.');
   const uploadMb = payout.maxUploadMb ?? 10;
   if (!Number.isSafeInteger(uploadMb) || uploadMb < 1 || uploadMb > 10) throw new HttpError(503, 'Batas unggahan belum siap.');
-  return { catalog, payout, preview: mode !== 'live', limits: { proofMaxBytes: uploadMb * MIB, materialsMaxBytes: MATERIAL_BYTES, materialsMaxFiles: 10, videoMaxBytes: MATERIAL_BYTES } };
+  return { catalog: withStoryPackages(catalog), payout, preview: mode !== 'live', limits: { proofMaxBytes: uploadMb * MIB, materialsMaxBytes: MATERIAL_BYTES, materialsMaxFiles: 10, videoMaxBytes: MATERIAL_BYTES } };
 }
 function cityPackages(catalog, city) {
   // WordPress uses the default tariff when a city has no dedicated price table.

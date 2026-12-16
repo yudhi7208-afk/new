@@ -75,7 +75,14 @@ try {
   await expectedError(call(get(businessPath), null), 401);
   await expectedError(call(get(contentPath), { ...auth, user: { id: 2 } }), 401);
   const initial = await data(await call(get(businessPath)));
-  assert.equal(initial.revision, 0); assert.deepEqual(initial.catalog, catalog); assert.deepEqual(initial.payout, payout);
+  assert.equal(initial.revision, 0); assert.deepEqual(initial.payout, payout);
+  assert.deepEqual(initial.catalog.cities, catalog.cities);
+  assert.deepEqual(Object.keys(initial.catalog.pricing), Object.keys(catalog.pricing));
+  for (const [group, original] of Object.entries(catalog.pricing)) {
+    const options = initial.catalog.pricing[group];
+    assert.deepEqual(options.slice(0, original.length), original);
+    assert.deepEqual(options.slice(original.length).map(item => item.id), ['story-1x', 'story-3x', 'story-7x', 'story-10x']);
+  }
   assert.deepEqual(initial.site, SITE_DEFAULTS); assert.deepEqual(initial.events, []);
   const initialPages = await data(await call(get(contentPath)));
   assert.equal(initialPages.pages.length, PAGE_DEFAULTS.length);
@@ -131,6 +138,7 @@ try {
   desired.catalog.pricing.default[0].price = 12500;
   desired.catalog.pricing.default[0].name = 'Paket Contoh É😀';
   desired.catalog.pricing.default[0].features.push('Caption contoh');
+  desired.catalog.pricing.default.find(item => item.id === 'story-3x').price = 18000;
   desired.catalog.cities[1].pricingKey = 'default';
   desired.payout.bankAccount = '0987654321'; desired.payout.whatsapp = '080000000000'; desired.payout.maxUploadMb = 3;
   desired.site = site;
@@ -141,6 +149,9 @@ try {
   }
   let changed = await data(await call(put(businessPath, desired)));
   assert.equal(changed.revision, 1); assert.equal(changed.catalog.pricing.default[0].price, 12500);
+  const saved = (await bodyFor()).catalog.pricing;
+  assert.deepEqual(saved.default.filter(item => item.id === 'story-3x').map(item => item.price), [18000]);
+  assert.equal(saved.promo.find(item => item.id === 'story-3x').price, 17000);
   assert.equal(changed.payout.whatsapp, '6280000000000');
   assert.equal(changed.site.contactEmail, site.contactEmail);
   assert.equal(changed.events.length, 1); assert.equal(changed.events[0].reason, desired.reason);

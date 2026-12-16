@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { withStoryPackages } from '../src/story-packages.mjs';
 
 const html = await readFile(new URL('../public/pembayaran/index.html', import.meta.url), 'utf8');
 const script = await readFile(new URL('../public/checkout/checkout.js', import.meta.url), 'utf8');
@@ -8,7 +9,9 @@ const qrPath = '/checkout/qris-nusa-digital-20261124.jpg';
 const quote = { id: 'quote_'+'a'.repeat(32), city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
 
-async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [] } = {}) {
+async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit' } = {}) {
+  const catalog = withStoryPackages({cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[{id:'komplit',name:'Paket Komplit'}]}});
+  const item = catalog.pricing.medan.find(option => option.id === packageId);
   const els = new Map([...html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)].map(([tag, id]) => {
     const attrs = new Map(), handlers = {};
     return [id, {
@@ -25,17 +28,17 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
   const body = { classList: { toggle(){} } };
   let tick, time = Date.now();
   class TestDate extends Date { static now() { return time; } }
-  const price = baseAmount === 0 ? { baseAmount:0, uniqueCode:0, amount:0 } : { baseAmount };
+  const price = baseAmount === 0 ? { baseAmount:0, uniqueCode:0, amount:0 } : { baseAmount, amount:baseAmount + quote.uniqueCode };
   runInNewContext(script,{
     document: { getElementById:$, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
-    navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package=komplit':'', hash:'' },
+    navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package='+packageId:'', hash:'' },
     crypto, Intl, URLSearchParams, AbortController, Date:TestDate, clearTimeout(){}, clearInterval(){}, setTimeout(){}, setInterval(callback){tick=callback;}, addEventListener(){},
     sessionStorage: { getItem:k => storage.get(k), setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k) },
     async fetch(path, options) {
-      if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog:{cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[{id:'komplit',name:'Paket Komplit'}]}},payment:{limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
+      if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog, payment:{limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
       assert.equal(path,'/api/checkout/quote');
       requests.push(JSON.parse(options.body));
-      return Response.json({ preview, quote:{ ...quote,...price,expiresAt:expire?Date.now()-10000:quote.expiresAt } });
+      return Response.json({ preview, quote:{ ...quote,...price,packageId,packageName:item.name,expiresAt:expire?Date.now()-10000:quote.expiresAt } });
     },
   });
   await wait();
@@ -46,6 +49,11 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
 
 const storage = new Map(), requests = [];
 const paid = await load({ storage, requests });
+assert.equal(paid.$('storySchedule').hidden, true);
+const story = await load({ packageId: 'story-7x', baseAmount: 40000 });
+assert.equal(story.$('storySchedule').hidden, false);
+assert.match(story.$('storySchedule').textContent, /1 Story per hari selama 7 hari.*24 jam/);
+assert.match(story.$('qrisAmount').textContent, /40\.007/);
 assert.equal(paid.$('promoEmailField').hidden, false);
 assert.equal((await load({preview:true})).$('promoEmailField').hidden, true);
 await load({ storage, requests });

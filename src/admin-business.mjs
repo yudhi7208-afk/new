@@ -1,6 +1,7 @@
 import { HttpError, assertMutation } from './admin-auth.mjs';
 import { json as responseJson } from './admin-orders.mjs';
 import { PAGE_DEFAULTS, SITE_DEFAULTS } from './public-content-defaults.mjs';
+import { withStoryPackages } from './story-packages.mjs';
 
 const CONTENT_FIELDS = ['title', 'description', 'heading', 'intro'];
 const CONTENT_LIMITS = { title: 150, description: 320, heading: 250, intro: 3000 };
@@ -138,6 +139,7 @@ async function rawBusiness(db) {
     site = siteValue(state.site_json === null ? SITE_DEFAULTS : JSON.parse(state.site_json));
     // Stored configuration must satisfy the same public-checkout limits.
     catalogValue(catalog, catalog); payoutValue(payout);
+    catalog = withStoryPackages(catalog);
   } catch { throw new HttpError(503, 'Katalog atau pengaturan pembayaran belum siap.'); }
   return { revision: state.revision, updatedAt: state.updatedAt, catalog, payout, site,
     rawCatalog: values.get('catalog_json'), rawPayout: values.get('payout_json'), rawSite: state.site_json };

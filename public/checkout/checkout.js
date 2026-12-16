@@ -51,6 +51,8 @@
     $('choosePackage').href = requested ? '/?kota=' + encodeURIComponent(requested.name) + '#pilih-paket' : '/#pilih-paket';
     if (requested) text('choosePackage', 'Pilih paket ' + requested.name + ' →');
     $('orderSelectionNotice').hidden = Boolean(state.selection);
+    const item = selectedPackage();
+    message('storySchedule', item?.id.startsWith('story-') ? item.features.join(' ') : '');
     text('summaryCity', selectedCity()?.name); text('summaryPackage', selectedPackage()?.name);
     updateButtons();
   }
@@ -229,6 +231,7 @@
     // payment while its replacement request is pending or has failed.
     ++state.quoteTicket; state.quote = null; state.quoteExpired = false; state.selection = null; clearInterval(quoteTimer);
     $('orderSelectionNotice').hidden = true; text('summaryCity', '—'); text('summaryPackage', '—');
+    message('storySchedule', '');
     for (const id of ['summaryBase', 'summaryCode', 'summaryAmount']) text(id, '—');
     text('quoteExpiry', '', ''); $('quoteLoading').hidden = true; $('freeSection').hidden = true; updateButtons();
     const result = await api('/api/checkout/session');

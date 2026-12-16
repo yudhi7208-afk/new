@@ -72,6 +72,9 @@ try {
     }
     if (page.path.startsWith('/area/') && page.path !== '/area/') {
       assert.match(html, /<section class="city-pricing" id="paket-kota"/);
+      assert.deepEqual([...html.matchAll(/&amp;package=(story-\d+x)"/g)].map(m => m[1]),
+        ['story-1x', 'story-3x', 'story-7x', 'story-10x'], page.path);
+      assert.match(html, /<li>Info Instagram: [^<]*24 jam/);
       assert.ok((html.match(/href="#paket-kota"/g) || []).length >= 2);
       assert.doesNotMatch(html, /href="\/pembayaran\/\?city=[^"&]+"/);
       assert.match(html, /href="\/pembayaran\/\?city=[^"]+&amp;package=contoh"/);

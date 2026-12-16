@@ -199,6 +199,21 @@ try {
   const fallbackUser = await session(fallback), fallbackQuote = await quote(fallback, fallbackUser, 'Default Sintetis');
   assert.equal(fallbackQuote.baseAmount, 7000, 'A city without dedicated tariff uses the WordPress-compatible default table');
 
+  for (const [days, price] of [[1, 6000], [3, 17000], [7, 40000], [10, 55000]]) {
+    const id = 'story-' + days + 'x';
+    for (const packages of Object.values(fallbackUser.body.catalog.pricing)) {
+      const options = packages.filter(item => item.id === id);
+      assert.equal(options.length, 1);
+      assert.equal(options[0].price, price);
+      assert.ok(options[0].features[0].includes(days + ' hari'));
+      assert.match(options[0].features[1], /Instagram.*24 jam/);
+    }
+    const story = await quote(fallback, fallbackUser, 'Default Sintetis', id);
+    assert.equal(story.baseAmount, price);
+    assert.equal(story.amount, price + story.uniqueCode);
+    assert.equal(story.packageName, 'IG Story saja · ' + days + '×');
+  }
+
   for (const [changes, fileChanges, status] of [
     [{ consent: '' }, {}, 400], [{ website: 'robot' }, {}, 400], [{ caption: 'x'.repeat(501) }, {}, 400],
     [{ whatsapp: '+abc123' }, {}, 400], [{ csrfToken: 'b'.repeat(64) }, {}, 403],
