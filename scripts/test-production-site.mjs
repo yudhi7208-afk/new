@@ -46,7 +46,7 @@ try {
     assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
   }
   await setMode('live');
-  const promoSlides = ['5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
+  const promoSlides = ['story-6k', '5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
   for (const page of PAGE_DEFAULTS) {
     const response = await fetch(primary, page.path);
     assert.equal(response.status, 200, 'Every primary public page is available.');
@@ -67,7 +67,10 @@ try {
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {
-      assert.deepEqual(Array.from(html.matchAll(/data-src="(\/assets\/web\/promo-[^"]+)"/g), match => match[1]), promoSlides);
+      const posters = [...html.matchAll(/<img\b[^>]*data-src="(\/assets\/web\/promo-[^"]+)"[^>]*>/g)];
+      assert.deepEqual(posters.map(match => match[1]), promoSlides);
+      assert.deepEqual(posters.filter(match => !/\shidden\b/.test(match[0])).map(match => match[1]), [promoSlides[0]]);
+      assert.match(posters[0][0], /alt="[^"]*Instagram Story[^"]*Rp6\.000[^"]*24 jam/);
       assert.ok(html.includes('>1 / ' + promoSlides.length + '</span>'));
     }
     assert.doesNotMatch(html, /<img [^>]*city-placeholder|--location-image:url\('[^']*\/cities\/[^']*\.(?:jpg|png)'/);
