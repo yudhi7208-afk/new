@@ -85,6 +85,10 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   const rewriter = new HTMLRewriter()
     .on('meta[property="og:image"]', { element() { socialImage = true; } })
     .on('head', { element(el) {
+      // Verify the primary homepage only, never a preview or workers.dev host.
+      if (index && page.path === '/') {
+        el.prepend('<meta name="google-site-verification" content="uWDmzG5UezDohWeFwT6JQOF-2ekKNGo9L3MFqKwVPIY" />', { html: true });
+      }
       el.onEndTag(end => {
         if (!socialImage) end.before('<meta property="og:image" content="' + logo + '"><meta property="og:image:alt" content="PosLoker"><meta name="twitter:image" content="' + logo + '">', { html: true });
       });

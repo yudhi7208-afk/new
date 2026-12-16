@@ -74,6 +74,7 @@ try {
     checkNoIndex(response);
     const html = await response.text();
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
+    assert.doesNotMatch(html, /google-site-verification/);
     assert.match(html, /<aside class="migration-preview"/);
     assert.ok(html.includes('/assets/preview.css'));
     assert.match(await (await fetch(origin, '/robots.txt')).text(), /^User-agent: \*\nDisallow: \/\n$/);
@@ -88,6 +89,7 @@ try {
     assert.ok(!response.headers.has('ETag') && response.headers.get('Cache-Control')?.includes('no-store'));
     const html = await response.text();
     assert.match(html, /<meta name="robots" content="index, follow">/);
+    assert.equal((html.match(/google-site-verification/g) || []).length, page.path === '/' ? 1 : 0, page.path);
     assert.ok(html.includes('<link rel="canonical" href="' + primary + page.path + '"'));
     if (html.includes('property="og:url"')) assert.ok(html.includes('property="og:url" content="' + primary + page.path + '"'));
     assert.ok(!html.includes('<aside class="migration-preview"') && !html.includes('Checkout Cloudflare hanya simulasi.'));
@@ -102,6 +104,7 @@ try {
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {
+      assert.match(html.split('</head>')[0], /<meta name="google-site-verification" content="[\w-]+"/);
       checkPromoPreload(html, promoSlides[0]);
       assert.match(html, /<script\b(?=[^>]*\bdefer\b)[^>]*src="\/checkout\/preview-links\.js\b/);
       assert.ok(!html.includes('/posloker-payment/assets/frontend.css'));
@@ -166,6 +169,7 @@ try {
   }
   const previewHome = await fetch(preview, '/'); checkNoIndex(previewHome);
   const previewHtml = await previewHome.text(); assert.match(previewHtml, /content="noindex, nofollow"/);
+  assert.doesNotMatch(previewHtml, /google-site-verification/);
   assert.ok(!previewHtml.includes('Checkout Cloudflare hanya simulasi.'));
   assert.match(await (await fetch(preview, '/robots.txt')).text(), /^User-agent: \*\nDisallow: \/\n$/);
   assert.equal((await fetch(preview, '/sitemap.xml')).status, 404);
