@@ -41,12 +41,17 @@
     row.className = 'pl-quantity-row';
     const breakdown = document.createElement('span');
     breakdown.className = 'pl-quantity-breakdown';
+    const schedule = document.createElement('span');
+    schedule.className = 'pl-quantity-schedule';
+    schedule.setAttribute('aria-live', 'polite');
     const options = [1, 2, 3].map(quantity => ({ id: quantity, quantity }));
     const controls = stepper(options, ({ quantity }) => {
       breakdown.textContent = quantity + ' × ' + rupiah.format(unitPrice);
+      schedule.hidden = quantity === 1;
+      schedule.textContent = quantity > 1 ? '1× posting per hari selama ' + quantity + ' hari.' : '';
       select(quantity, rupiah.format(quantity * unitPrice));
     }, initialQuantity, name);
-    row.append(controls, breakdown);
+    row.append(controls, breakdown, schedule);
     return row;
   }
 

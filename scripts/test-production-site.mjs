@@ -61,9 +61,9 @@ try {
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
     if (page.path !== '/area/') {
-      assert.ok(html.includes('href="/assets/story-picker.css?v=package-qty"'), page.path);
+      assert.ok(html.includes('href="/assets/story-picker.css?v=package-schedule"'), page.path);
       assert.ok(html.includes('src="/checkout/preview-links.js?v=package-qty"'), page.path);
-      const picker = html.indexOf('src="/assets/story-picker.js?v=package-qty"');
+      const picker = html.indexOf('src="/assets/story-picker.js?v=package-schedule"');
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {

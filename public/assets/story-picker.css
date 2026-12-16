@@ -29,6 +29,13 @@
 .pl-quantity-row { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; margin-block: 10px; }
 .pl-quantity-row .pl-story-steps { flex: none; margin-top: 0; }
 .pl-quantity-breakdown { font-size: 13px; font-weight: 700; line-height: 1.4; color: #385475; white-space: nowrap; }
+.pl-quantity-schedule {
+  flex-basis: 100%;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 800;
+  color: #0754a5;
+}
 .city-package-card .pl-quantity-row { margin: 0 0 12px; }
 .city-package-grid .city-package-card { min-width: 0; }
 @media (max-width: 480px) {

@@ -37,6 +37,9 @@
 
   function selectedCity() { return state.selection?.city; }
   function selectedPackage() { return state.selection?.item; }
+  function postingSchedule(quantity) {
+    return '1× posting per hari selama ' + quantity + ' hari.';
+  }
   function resolveSelection() {
     const requestedCity = (initial.get('city') || '').trim(), requestedPackage = (initial.get('package') || '').trim();
     const quantities = initial.getAll('quantity');
@@ -59,7 +62,7 @@
     const item = selectedPackage();
     message('storySchedule', item?.id.startsWith('story-') ? item.features.join(' ') : '');
     const quantity = state.selection?.quantity;
-    message('quantityBreakdown', quantity > 1 ? 'Subtotal sebelum kode unik: ' + quantity + ' × ' + money(item.price) + ' = ' + money(quantity * item.price) : '');
+    message('quantityBreakdown', quantity > 1 ? postingSchedule(quantity) + ' Subtotal sebelum kode unik: ' + quantity + ' × ' + money(item.price) + ' = ' + money(quantity * item.price) : '');
     text('summaryCity', selectedCity()?.name); text('summaryPackage', selectedPackage()?.name);
     updateButtons();
   }
@@ -107,7 +110,7 @@
       download.removeAttribute('href');
     }
     $('paymentReminder').hidden = !showReminder;
-    message('paymentReminderPackage', showReminder && state.selection?.quantity > 1 ? quote.city + ' · ' + quote.packageName : '');
+    message('paymentReminderPackage', showReminder && state.selection?.quantity > 1 ? quote.city + ' · ' + quote.packageName + ' — ' + postingSchedule(state.selection.quantity) : '');
     text('paymentReminderAmount', showReminder ? money(quote.amount) : '—');
     const dialogEligible = showReminder && $('quoteLoading').hidden && $('bootStatus').hidden && $('pageError').hidden && $('quoteError').hidden;
     $('showPaymentInstructionsButton').hidden = !dialogEligible || typeof $('paymentDialog').showModal !== 'function';
