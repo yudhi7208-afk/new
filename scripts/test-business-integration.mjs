@@ -169,7 +169,7 @@ async function run() {
     'Server-rendered order links must use the remapped city package ID.');
   const offers = structuredData(cityHtml).flatMap(value => valuesWithType(value, 'Offer'));
   assert.ok(offers.some(offer => offer.name === selectedPackage.name && offer.price === '12345'), 'Structured data must use the edited package price.');
-  assert.ok(cityHtml.indexOf('data-posloker-config="poslokerPayment"') < cityHtml.indexOf('src="/wp-content/plugins/posloker-payment/assets/frontend.js"') &&
+  assert.ok(cityHtml.indexOf('data-posloker-config="poslokerPayment"') < cityHtml.search(/src="\/wp-content\/plugins\/posloker-payment\/assets\/frontend\.js(?:\?[^"]*)?"/) &&
     cityHtml.indexOf('data-posloker-config="poslokerData"') < cityHtml.indexOf('src="/wp-content/themes/posloker-premium/assets/js/main.js"'), 'Runtime globals must be assigned before their consumer scripts.');
   const homeHtml = await html('/');
   const option = [...homeHtml.matchAll(/<option\b([^>]*)>/gi)].find(match => decode(match[1].match(/\bvalue="([^"]*)"/i)?.[1] || '') === city.name);

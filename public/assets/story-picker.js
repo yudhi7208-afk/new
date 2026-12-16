@@ -5,21 +5,23 @@
     return Number(/^story-(\d+)x$/.exec(id)?.[1] || 0);
   }
 
-  function stepper(offers, select, initialId) {
+  function stepper(offers, select, initialId, label = 'Story') {
     const controls = document.createElement('div');
     controls.className = 'pl-story-steps';
     controls.setAttribute('role', 'group');
-    controls.setAttribute('aria-label', 'Jumlah posting IG Story');
-    controls.innerHTML = '<button type="button" aria-label="Kurangi jumlah Story">−</button>' +
+    controls.setAttribute('aria-label', 'Jumlah ' + label);
+    controls.innerHTML = '<button type="button">−</button>' +
       '<span aria-live="polite" aria-atomic="true"></span>' +
-      '<button type="button" aria-label="Tambah jumlah Story">+</button>';
+      '<button type="button">+</button>';
     const [minus, plus] = controls.querySelectorAll('button');
+    minus.setAttribute('aria-label', 'Kurangi jumlah ' + label);
+    plus.setAttribute('aria-label', 'Tambah jumlah ' + label);
     const count = controls.querySelector('span');
     let index = 0;
     function move(next) {
       if (next < 0 || next >= offers.length) return;
       index = next;
-      count.textContent = storyCount(offers[index].id) + '×';
+      count.textContent = (offers[index].quantity || storyCount(offers[index].id)) + '×';
       minus.disabled = index === 0;
       plus.disabled = index === offers.length - 1;
       select(offers[index]);
@@ -32,6 +34,57 @@
 
   const byCount = (a, b) => storyCount(a.id) - storyCount(b.id);
   const rupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+
+  // Ordinary packages use the published unit price, unlike the fixed Story tiers.
+  function multiplier(name, unitPrice, initialQuantity, select) {
+    const row = document.createElement('div');
+    row.className = 'pl-quantity-row';
+    const breakdown = document.createElement('span');
+    breakdown.className = 'pl-quantity-breakdown';
+    const options = [1, 2, 3].map(quantity => ({ id: quantity, quantity }));
+    const controls = stepper(options, ({ quantity }) => {
+      breakdown.textContent = quantity + ' × ' + rupiah.format(unitPrice);
+      select(quantity, rupiah.format(quantity * unitPrice));
+    }, initialQuantity, name);
+    row.append(controls, breakdown);
+    return row;
+  }
+
+  window.poslokerQuantityChoice = (item, radioName, initialQuantity, checked) => {
+    const card = document.createElement('div');
+    card.className = 'pl-story-choice pl-quantity-choice';
+    card.innerHTML = '<label><input type="radio"><strong></strong><span class="pl-quantity-price"></span></label><ul></ul>';
+    const radio = card.querySelector('input');
+    const price = card.querySelector('.pl-quantity-price');
+    const details = card.querySelector('ul');
+    radio.name = radioName;
+    radio.value = item.id;
+    radio.checked = checked;
+    card.querySelector('strong').textContent = item.name;
+    if (item.badge && radioName === 'city-package') {
+      const badge = document.createElement('small');
+      badge.className = 'pl-quantity-badge';
+      badge.textContent = item.badge;
+      price.before(badge);
+    }
+    for (const feature of item.features || []) {
+      const li = document.createElement('li');
+      li.textContent = feature;
+      details.append(li);
+    }
+    const controls = multiplier(item.name, item.price, initialQuantity, (quantity, total) => {
+      price.textContent = total;
+      radio.dataset.quantity = quantity;
+      if (!radio.isConnected) return;
+      radio.checked = true;
+      radio.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    details.before(controls);
+    card.addEventListener('click', event => {
+      if (!event.target.closest('label, button')) radio.click();
+    });
+    return card;
+  };
 
   // The two home-page selectors use different radio groups and checkout handlers.
   window.poslokerStoryChoice = (items, radioName, initialId) => {
@@ -64,9 +117,28 @@
   // City pages still offer all four normal order links when JavaScript is unavailable.
   const grid = document.querySelector('.city-package-grid');
   if (!grid) return;
-  const cards = Array.from(grid.querySelectorAll('[data-package-id]'))
-    .map(card => ({ id: card.dataset.packageId, card }))
-    .filter(offer => storyCount(offer.id)).sort(byCount);
+  const allCards = Array.from(grid.querySelectorAll('[data-package-id]'));
+  const cards = [];
+  for (const card of allCards) {
+    const id = card.dataset.packageId;
+    if (storyCount(id)) {
+      cards.push({ id, card });
+      continue;
+    }
+    const price = card.querySelector('strong');
+    const link = card.querySelector('a.button');
+    const unit = Number(card.dataset.unitPrice);
+    if (!link || !price || !Number.isSafeInteger(unit)) continue;
+    const controls = multiplier(card.querySelector('h3').textContent, unit, 1, (quantity, total) => {
+      price.textContent = total;
+      const url = new URL(link.href);
+      if (quantity > 1) url.searchParams.set('quantity', quantity);
+      else url.searchParams.delete('quantity');
+      link.href = url.href;
+    });
+    price.after(controls);
+  }
+  cards.sort(byCount);
   if (!cards.length) return;
   const story = document.createElement('article');
   story.className = 'city-package-card pl-story-city';

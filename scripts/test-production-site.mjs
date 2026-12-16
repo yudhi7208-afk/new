@@ -61,8 +61,9 @@ try {
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
     if (page.path !== '/area/') {
-      assert.ok(html.includes('href="/assets/story-picker.css"'), page.path);
-      const picker = html.indexOf('src="/assets/story-picker.js"');
+      assert.ok(html.includes('href="/assets/story-picker.css?v=package-qty"'), page.path);
+      assert.ok(html.includes('src="/checkout/preview-links.js?v=package-qty"'), page.path);
+      const picker = html.indexOf('src="/assets/story-picker.js?v=package-qty"');
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {
@@ -77,6 +78,7 @@ try {
     }
     if (page.path.startsWith('/area/') && page.path !== '/area/') {
       assert.match(html, /<section class="city-pricing" id="paket-kota"/);
+      assert.ok(html.includes('data-package-id="contoh" data-unit-price="10000"'), page.path);
       assert.deepEqual([...html.matchAll(/data-package-id="(story-\d+x)"/g)].map(m => m[1]),
         ['story-1x', 'story-3x', 'story-7x', 'story-10x'], page.path);
       assert.deepEqual([...html.matchAll(/&amp;package=(story-\d+x)"/g)].map(m => m[1]),

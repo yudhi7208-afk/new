@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light">
   <title>Pemesanan — PosLoker</title>
-  <link rel="stylesheet" href="/assets/fonts/manrope.css"><link rel="stylesheet" href="/checkout/checkout.css?v=20261124-qris1"><script src="/checkout/checkout.js?v=20261216-story" defer></script>
+  <link rel="stylesheet" href="/assets/fonts/manrope.css"><link rel="stylesheet" href="/checkout/checkout.css?v=20261124-qris1"><script src="/checkout/checkout.js?v=20261216-quantity" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Lewati ke isi</a>
@@ -23,6 +23,7 @@
           <div class="section-heading"><span class="section-number">01</span><div><h2 id="packageTitle" tabindex="-1">Cek order</h2><p class="checkout-info-note">Periksa ringkasan order dan informasi pembayaran sebelum melanjutkan.</p></div></div>
           <div id="orderSelectionNotice" class="message message-info" role="status" hidden><strong>Pilihan order belum lengkap atau tidak tersedia.</strong><p>Silakan pilih kota dan paket melalui halaman utama.</p><a id="choosePackage" class="button button-secondary" href="/#pilih-paket">Pilih kota dan paket →</a></div>
           <p id="storySchedule" class="message message-info" hidden></p>
+          <p id="quantityBreakdown" class="message message-info" hidden></p>
           <div id="quoteLoading" class="inline-status" role="status" hidden>Memeriksa harga dari server…</div>
           <p id="quoteError" class="message message-error" role="alert" hidden></p>
           <button id="refreshQuoteButton" class="button button-secondary" type="button" hidden>Belum bayar? Perbarui penawaran</button>
@@ -87,6 +88,7 @@
     <section id="paymentReminder" class="payment-reminder" role="note" aria-labelledby="paymentReminderTitle" hidden>
       <div class="payment-required">
         <h2 id="paymentReminderTitle">Wajib bayar sesuai total, termasuk kode unik.</h2>
+        <p id="paymentReminderPackage" hidden></p>
         <p>Bayar <strong id="paymentReminderAmount" class="payment-reminder-amount">—</strong> via QRIS. Pastikan nama penerima <strong>NUSA DIGITAL</strong>.</p>
         <p>Nominal harus tepat agar pesanan tidak terlambat atau gagal diproses, karena kami melayani banyak order seluruh Indonesia, agar mudah dilacak.</p>
       </div>

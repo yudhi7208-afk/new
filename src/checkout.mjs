@@ -182,9 +182,15 @@ function quoteDto(quote) {
 async function createQuote(request, db, session, settings) {
   csrf(request.headers.get('X-CSRF-Token'), session);
   const input = await readJson(request);
-  if (Object.keys(input).some(key => !['city','packageId','resumeId'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
+  if (Object.keys(input).some(key => !['city','packageId','quantity','resumeId'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
   const city = simpleText(input.city, 100, true), packageId = simpleText(input.packageId, 100, true);
-  const selected = selectedPackage(settings, city, packageId);
+  const base = selectedPackage(settings, city, packageId);
+  const quantity = Object.hasOwn(input, 'quantity') ? input.quantity : 1;
+  if (![1, 2, 3].includes(quantity) || (quantity !== 1 && /^story-\d+x$/.test(base.id))) {
+    throw new HttpError(400, 'Jumlah paket tidak valid.');
+  }
+  // Keep the original package ID for upload rules and add one payment code per order.
+  const selected = quantity === 1 ? base : { ...base, name: `${base.name} · ${quantity}×`, price: base.price * quantity };
   await rate(request, db, 'quote', 20, 200);
   // Never silently replace an amount somebody may already have paid on reload.
   if (Object.hasOwn(input, 'resumeId')) {

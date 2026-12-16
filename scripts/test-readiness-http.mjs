@@ -136,7 +136,7 @@ async function run() {
       const packages = session.catalog.pricing[city.pricingKey] || session.catalog.pricing.default;
       check(Array.isArray(packages) && equal(payment.pricing[slug(city.name)], packages), 'A city runtime alias does not follow the configured pricing group.');
     }
-    check(html.indexOf('data-posloker-config="poslokerPayment"') < html.indexOf('src="/wp-content/plugins/posloker-payment/assets/frontend.js"') &&
+    check(html.indexOf('data-posloker-config="poslokerPayment"') < html.search(/src="\/wp-content\/plugins\/posloker-payment\/assets\/frontend\.js(?:\?[^"]*)?"/) &&
       html.indexOf('data-posloker-config="poslokerData"') < html.search(/src="\/wp-content\/themes\/posloker-premium\/assets\/js\/main\.js(?:\?[^"]*)?"/), 'A runtime configuration is assigned after its consumer script.');
     const page = defaults.get(path);
     check(page, 'A public page is missing its known source mapping.');

@@ -17,10 +17,11 @@
 		return pricing[ slug( city ) ] || pricing.default || [];
 	}
 
-	function checkoutUrl( city, packageId ) {
+	function checkoutUrl( city, packageId, quantity ) {
 		var url = new URL( config.checkoutUrl, window.location.origin );
 		url.searchParams.set( 'city', city );
 		url.searchParams.set( 'package', packageId );
+		if ( quantity > 1 ) url.searchParams.set( 'quantity', quantity );
 		return url.toString();
 	}
 
@@ -36,7 +37,9 @@
 			if ( ! button || ! selectedCity || ! selectedPackage || ! selectedPackage.id ) {
 				return;
 			}
-			button.href = checkoutUrl( selectedCity, selectedPackage.id );
+			var checked = calculator.querySelector( 'input[name="city-package"]:checked' );
+			var quantity = checked && checked.value === selectedPackage.id ? Number( checked.dataset.quantity || 1 ) : 1;
+			button.href = checkoutUrl( selectedCity, selectedPackage.id, quantity );
 			button.removeAttribute( 'target' );
 			button.removeAttribute( 'rel' );
 		}

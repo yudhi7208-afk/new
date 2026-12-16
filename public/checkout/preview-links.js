@@ -5,7 +5,7 @@
     const url = new URL(value, location.origin);
     if (![location.origin, 'https://posloker.my.id'].includes(url.origin) || !['/pembayaran/', '/pembayaran', '/konfirmasi-pembayaran/'].includes(url.pathname)) return null;
     const target = new URL('/pembayaran/', location.origin);
-    for (const key of ['city', 'package']) if (url.searchParams.has(key)) target.searchParams.set(key, url.searchParams.get(key));
+    for (const key of ['city', 'package', 'quantity']) if (url.searchParams.has(key)) target.searchParams.set(key, url.searchParams.get(key));
     return target.pathname + target.search;
   }
   document.addEventListener('click', event => {

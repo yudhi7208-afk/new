@@ -39,12 +39,17 @@
   function selectedPackage() { return state.selection?.item; }
   function resolveSelection() {
     const requestedCity = (initial.get('city') || '').trim(), requestedPackage = (initial.get('package') || '').trim();
-    if (!requestedCity || !requestedPackage) return null;
+    const quantities = initial.getAll('quantity');
+    if (!requestedCity || !requestedPackage || quantities.length > 1 || (quantities.length && !/^[123]$/.test(quantities[0]))) return null;
+    const quantity = Number(quantities[0] ?? 1);
+    if (quantity > 1 && /^story-\d+x$/.test(requestedPackage)) return null;
     const city = state.catalog.cities.find(candidate => candidate.name === requestedCity || slug(candidate.name) === slug(requestedCity));
     if (!city) return null;
     const packages = state.catalog.pricing[city.pricingKey] || state.catalog.pricing.default;
     const item = Array.isArray(packages) ? packages.find(candidate => candidate.id === requestedPackage) : null;
-    return item ? { city, item } : null;
+    if (!item) return null;
+    const name = quantity === 1 ? item.name : item.name + ' · ' + quantity + '×';
+    return { city, quantity, item: { ...item, name } };
   }
   function renderSelection() {
     const requested = state.catalog?.cities.find(c => slug(c.name) === slug(initial.get('city') || ''));
@@ -53,6 +58,8 @@
     $('orderSelectionNotice').hidden = Boolean(state.selection);
     const item = selectedPackage();
     message('storySchedule', item?.id.startsWith('story-') ? item.features.join(' ') : '');
+    const quantity = state.selection?.quantity;
+    message('quantityBreakdown', quantity > 1 ? 'Subtotal sebelum kode unik: ' + quantity + ' × ' + money(item.price) + ' = ' + money(quantity * item.price) : '');
     text('summaryCity', selectedCity()?.name); text('summaryPackage', selectedPackage()?.name);
     updateButtons();
   }
@@ -100,6 +107,7 @@
       download.removeAttribute('href');
     }
     $('paymentReminder').hidden = !showReminder;
+    message('paymentReminderPackage', showReminder && state.selection?.quantity > 1 ? quote.city + ' · ' + quote.packageName : '');
     text('paymentReminderAmount', showReminder ? money(quote.amount) : '—');
     const dialogEligible = showReminder && $('quoteLoading').hidden && $('bootStatus').hidden && $('pageError').hidden && $('quoteError').hidden;
     $('showPaymentInstructionsButton').hidden = !dialogEligible || typeof $('paymentDialog').showModal !== 'function';
@@ -190,7 +198,8 @@
     configureUploads(); updateExpiry(); clearInterval(quoteTimer); quoteTimer = setInterval(updateExpiry, 1000);
   }
   function quoteKey() {
-    return 'pl-quote:' + [state.preview, selectedCity().name, selectedPackage().id].join(':');
+    const key = 'pl-quote:' + [state.preview, selectedCity().name, selectedPackage().id].join(':');
+    return state.selection.quantity === 1 ? key : key + ':quantity=' + state.selection.quantity;
   }
   function forgetQuote() {
     try { sessionStorage.removeItem(quoteKey()); } catch {}
@@ -206,6 +215,7 @@
     for (const id of ['summaryBase', 'summaryCode', 'summaryAmount']) text(id, '—'); text('summaryCity', city.name); text('summaryPackage', item.name); text('quoteExpiry', '', ''); updateButtons();
     try {
       const body = { city: city.name, packageId: item.id };
+      if (state.selection.quantity > 1) body.quantity = state.selection.quantity;
       try {
         const saved = sessionStorage.getItem(quoteKey());
         if (saved && /^quote_[a-f0-9]{32}$/.test(saved)) body.resumeId = saved;
@@ -214,6 +224,10 @@
       if (ticket !== state.quoteTicket) return;
       const quote = result.quote;
       if (result.preview !== state.preview || !quote || quote.city !== city.name || quote.packageId !== item.id || !quote.id || !expiry(quote.expiresAt) || ![quote.baseAmount, quote.uniqueCode, quote.amount].every(Number.isSafeInteger)) throw new Error('Penawaran dari server belum dapat digunakan. Muat ulang halaman.');
+      if (quote.packageName !== item.name || quote.baseAmount !== item.price * state.selection.quantity ||
+          quote.amount !== quote.baseAmount + quote.uniqueCode || (quote.baseAmount === 0 ? quote.uniqueCode !== 0 : quote.uniqueCode < 1 || quote.uniqueCode > 99)) {
+        throw new Error('Jumlah atau harga paket berubah. Perbarui penawaran sebelum membayar.');
+      }
       if (quote.baseAmount > 0) {
         try { sessionStorage.setItem(quoteKey(), quote.id); } catch {}
       }
@@ -232,6 +246,7 @@
     ++state.quoteTicket; state.quote = null; state.quoteExpired = false; state.selection = null; clearInterval(quoteTimer);
     $('orderSelectionNotice').hidden = true; text('summaryCity', '—'); text('summaryPackage', '—');
     message('storySchedule', '');
+    message('quantityBreakdown', '');
     for (const id of ['summaryBase', 'summaryCode', 'summaryAmount']) text(id, '—');
     text('quoteExpiry', '', ''); $('quoteLoading').hidden = true; $('freeSection').hidden = true; updateButtons();
     const result = await api('/api/checkout/session');

@@ -105,18 +105,20 @@
 			const item = packages.find(function (entry) { return entry.id === selected.value; }) || packages[0];
 			if (!item) return;
 
-			totalNode.textContent = formatRupiah.format(Number(item.price)).replace(/\s/g, '');
-			if (priceNote) priceNote.textContent = item.name;
+			const quantity = Number(selected.dataset.quantity || 1);
+			totalNode.textContent = formatRupiah.format(item.price * quantity).replace(/\s/g, '');
+			if (priceNote) priceNote.textContent = item.name + (quantity > 1 ? ' · ' + quantity + '×' : '');
 			const orderUrl = new URL(poslokerData.paymentUrl, window.location.origin);
 			orderUrl.searchParams.set('city', city.value);
 			orderUrl.searchParams.set('package', item.id);
+			if (quantity > 1) orderUrl.searchParams.set('quantity', quantity);
 			orderButton.href = orderUrl.toString();
 			orderButton.classList.remove('is-disabled');
 			orderButton.setAttribute('aria-disabled', 'false');
 			calculator.dispatchEvent(new CustomEvent('posloker:package-selected', { detail: { city: city.value, package: item } }));
 		};
 
-		const renderPackages = function (initialId) {
+		const renderPackages = function (initialId, initialQuantity = 1) {
 			const packages = selectedPackages();
 			if (!city.value || !packages.length) {
 				packageList.innerHTML = '<div class="package-empty">Ketik dan pilih kota lokasi untuk melihat paket.</div>';
@@ -129,16 +131,21 @@
 				return;
 			}
 			const story = window.poslokerStoryChoice?.(packages, 'city-package', initialId);
-			packageList.innerHTML = (story ? story.remaining : packages).map(function (item, index) {
-				const features = item.features.map(function (feature) { return '<li>' + escapeHtml(feature) + '</li>'; }).join('');
-				const badge = item.badge ? '<small>' + escapeHtml(item.badge) + '</small>' : '';
-				return '<label class="package-option">' +
-					'<input type="radio" name="city-package" value="' + escapeHtml(item.id) + '"' + (!story && index === 0 ? ' checked' : '') + '>' +
-					'<span class="package-option__main"><b>' + escapeHtml(item.name) + '</b>' + badge + '<ul>' + features + '</ul></span>' +
-					'<strong>' + formatRupiah.format(Number(item.price)).replace(/\s/g, '') + '</strong>' +
-				'</label>';
-			}).join('');
-			if (story) packageList.prepend(story.card);
+			if (story && window.poslokerQuantityChoice) {
+				packageList.replaceChildren(story.card, ...story.remaining.map(item =>
+					window.poslokerQuantityChoice(item, 'city-package', item.id === initialId ? initialQuantity : 1, item.id === initialId)
+				));
+			} else {
+				packageList.innerHTML = packages.map(function (item, index) {
+					const features = item.features.map(function (feature) { return '<li>' + escapeHtml(feature) + '</li>'; }).join('');
+					const badge = item.badge ? '<small>' + escapeHtml(item.badge) + '</small>' : '';
+					return '<label class="package-option">' +
+						'<input type="radio" name="city-package" value="' + escapeHtml(item.id) + '"' + (index === 0 ? ' checked' : '') + '>' +
+						'<span class="package-option__main"><b>' + escapeHtml(item.name) + '</b>' + badge + '<ul>' + features + '</ul></span>' +
+						'<strong>' + formatRupiah.format(Number(item.price)).replace(/\s/g, '') + '</strong>' +
+					'</label>';
+				}).join('');
+			}
 			if (initialId) {
 				const choice = Array.from(packageList.querySelectorAll('input')).find(input => input.value === initialId);
 				if (choice) choice.checked = true;
@@ -152,17 +159,17 @@
 			citySearch.setAttribute('aria-expanded', 'false');
 		};
 
-		const chooseCity = function (option, packageId) {
+		const chooseCity = function (option, packageId, quantity) {
 			city.value = option.value;
 			citySearch.value = option.value;
 			citySearch.classList.remove('is-invalid');
 			citySearchHelp.textContent = 'Paket untuk ' + option.value + ' ditampilkan di bawah.';
 			closeCityResults();
-			renderPackages(packageId);
+			renderPackages(packageId, quantity);
 		};
 
 		city.addEventListener('posloker:wizard-choice', function (event) {
-			chooseCity(event.detail.option, event.detail.packageId);
+			chooseCity(event.detail.option, event.detail.packageId, event.detail.quantity);
 		});
 		city.addEventListener('change', function () {
 			renderPackages();

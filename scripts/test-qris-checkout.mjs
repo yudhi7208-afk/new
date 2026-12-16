@@ -9,8 +9,12 @@ const qrPath = '/checkout/qris-nusa-digital-20261124.jpg';
 const quote = { id: 'quote_'+'a'.repeat(32), city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
 
-async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit' } = {}) {
-  const catalog = withStoryPackages({cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[{id:'komplit',name:'Paket Komplit'}]}});
+async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit', query = '', wrongQuote = null } = {}) {
+  const catalog = withStoryPackages({cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[
+    {id:'komplit',name:'Paket Komplit',price:baseAmount},
+    {id:'komplit-plus',name:'Komplit PLUS',price:50000},
+    {id:'ig-story',name:'Paket IG + Story',price:17500},
+  ]}});
   const item = catalog.pricing.medan.find(option => option.id === packageId);
   const els = new Map([...html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)].map(([tag, id]) => {
     const attrs = new Map(), handlers = {};
@@ -28,22 +32,25 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
   const body = { classList: { toggle(){} } };
   let tick, time = Date.now();
   class TestDate extends Date { static now() { return time; } }
-  const price = baseAmount === 0 ? { baseAmount:0, uniqueCode:0, amount:0 } : { baseAmount, amount:baseAmount + quote.uniqueCode };
   runInNewContext(script,{
     document: { getElementById:$, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
-    navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package='+packageId:'', hash:'' },
+    navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package='+packageId+query:'', hash:'' },
     crypto, Intl, URLSearchParams, AbortController, Date:TestDate, clearTimeout(){}, clearInterval(){}, setTimeout(){}, setInterval(callback){tick=callback;}, addEventListener(){},
     sessionStorage: { getItem:k => storage.get(k), setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k) },
     async fetch(path, options) {
       if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog, payment:{limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
       assert.equal(path,'/api/checkout/quote');
-      requests.push(JSON.parse(options.body));
-      return Response.json({ preview, quote:{ ...quote,...price,packageId,packageName:item.name,expiresAt:expire?Date.now()-10000:quote.expiresAt } });
+      const input = JSON.parse(options.body);
+      requests.push(input);
+      const count = input.quantity ?? 1, subtotal = count * item.price;
+      const uniqueCode = subtotal ? quote.uniqueCode : 0;
+      const packageName = count === 1 ? item.name : item.name + ' · ' + count + '×';
+      return Response.json({ preview, quote:{ ...quote,packageId,packageName,baseAmount:subtotal,uniqueCode,amount:subtotal+uniqueCode,expiresAt:expire?Date.now()-10000:quote.expiresAt,...wrongQuote } });
     },
   });
   await wait();
   assert.equal($('pageError').hidden,true,$('pageError').textContent);
-  assert.equal($('quoteError').hidden,true,$('quoteError').textContent);
+  assert.equal($('quoteError').hidden,!wrongQuote,$('quoteError').textContent);
   return { $, written, expireQuote() { time=quote.expiresAt+1; tick(); } };
 }
 
@@ -60,6 +67,48 @@ await load({ storage, requests });
 assert.equal(requests[0].resumeId, undefined);
 assert.equal(requests[1].resumeId, quote.id);
 assert.equal(storage.size, 1);
+assert.ok(storage.has('pl-quote:false:Medan:komplit'));
+assert.equal(paid.$('quantityBreakdown').hidden, true);
+await load({ storage, requests, query:'&quantity=1' });
+assert.equal(requests.at(-1).resumeId, quote.id);
+assert.ok(!Object.hasOwn(requests.at(-1), 'quantity'));
+for (const count of [2,3]) {
+  const options = { storage, requests, query:'&quantity='+count };
+  const multi = await load(options);
+  assert.deepEqual(requests.at(-1), { city:'Medan', packageId:'komplit', quantity:count });
+  assert.equal(multi.$('summaryPackage').textContent, 'Paket Komplit · '+count+'×');
+  assert.equal(multi.$('paymentReminderPackage').textContent, 'Medan · Paket Komplit · '+count+'×');
+  assert.equal(multi.$('quantityBreakdown').hidden, false);
+  assert.match(multi.$('quantityBreakdown').textContent, count === 2 ? /2 × Rp\s?35\.000 = Rp\s?70\.000/ : /3 × Rp\s?35\.000 = Rp\s?105\.000/);
+  assert.equal(multi.$('summaryCode').textContent, '07');
+  assert.equal(multi.$('summaryAmount').textContent, multi.$('qrisAmount').textContent);
+  await multi.$('copyQrisAmountButton').handlers.click();
+  assert.deepEqual(multi.written, [String(35000 * count + 7)]);
+  await load(options);
+  assert.equal(requests.at(-1).resumeId, quote.id);
+}
+assert.equal(storage.size, 3);
+const plus = await load({ packageId:'komplit-plus', query:'&quantity=3' });
+assert.match(plus.$('qrisAmount').textContent, /150\.007/);
+plus.$('acknowledgePaymentButton').handlers.click();
+plus.$('continueButton').handlers.click();
+assert.equal(plus.$('videoSection').hidden, false);
+assert.equal(plus.$('videoInput').disabled, false);
+const combo = await load({ packageId:'ig-story', query:'&quantity=2' });
+assert.match(combo.$('qrisAmount').textContent, /35\.007/);
+assert.equal(combo.$('videoSection').hidden, true);
+for (const [packageId, value] of [['story-3x','2'], ...['','0','-1','4','1.5','2.0','02','2&quantity=2'].map(value => ['komplit',value])]) {
+  const forbiddenRequests = [];
+  const invalid = await load({packageId, query:'&quantity='+value, requests:forbiddenRequests});
+  assert.equal(invalid.$('orderSelectionNotice').hidden, false);
+  assert.equal(invalid.$('qrisCard').hidden, true);
+  assert.equal(forbiddenRequests.length, 0);
+}
+for (const wrongQuote of [{packageName:'Paket Komplit'}, {baseAmount:35000,amount:35007}, {amount:70014}]) {
+  const mismatch = await load({query:'&quantity=2', wrongQuote});
+  assert.equal(mismatch.$('qrisCard').hidden, true);
+  assert.equal(mismatch.$('continueButton').disabled, true);
+}
 assert.equal(paid.$('qrisCard').hidden,false);
 assert.equal(paid.$('qrisImage').src,qrPath);
 assert.equal(paid.$('downloadQris').href,qrPath);
@@ -91,4 +140,4 @@ for (const options of [{preview:true},{expire:true},{baseAmount:0},{selected:fal
   assert.notEqual($('paymentDialog').open,true);
   if (options.baseAmount === 0) assert.equal($('proofInput').required,false);
 }
-console.log('QRIS checkout UI checks passed: valid paid quotes only, exact amount copy, proof required, and QR hidden in free/preview/expired/unselected states.');
+console.log('QRIS checkout UI checks passed: quantity validation, resume isolation, PLUS, Story, exact totals, proof required, and no QR for invalid/unpaid quote states.');

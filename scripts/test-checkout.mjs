@@ -191,6 +191,38 @@ try {
   const free = await quote(env, user, 'Gratis Sintetis');
   assert.equal(free.amount, 0); assert.equal(free.uniqueCode, 0);
   assert.equal(count(env, 'checkout_code_reservations'), 2);
+  const multi = fixture(), buyer = await session(multi);
+  const multiQuote = async (data) => (await (await api(multi, '/api/checkout/quote', {
+    city: 'Kota Sintetis', packageId: 'singkat', ...data,
+  }, buyer)).json()).quote;
+  for (const quantity of [0, -1, 4, 1.5, '2', null, true, [2], {}]) {
+    await rejected(() => multiQuote({ quantity }), 400);
+  }
+  for (const packageId of ['story-1x', 'story-3x', 'story-7x', 'story-10x']) {
+    await rejected(() => multiQuote({ packageId, quantity: 2 }), 400);
+  }
+  assert.equal(count(multi, 'checkout_quotes'), 0);
+  const single = await multiQuote({ quantity: 1 });
+  assert.equal(single.packageName, 'Singkat');
+  assert.deepEqual(await multiQuote({ resumeId: single.id }), single);
+  const double = await multiQuote({ quantity: 2 });
+  assert.equal(double.packageName, 'Singkat · 2×');
+  assert.equal(double.baseAmount, 20000);
+  assert.equal(double.amount, 20000 + double.uniqueCode);
+  assert.deepEqual(await multiQuote({ quantity: 2, resumeId: double.id }), double);
+  await rejected(() => multiQuote({ resumeId: double.id }), 410);
+  await rejected(() => multiQuote({ quantity: 3, resumeId: double.id }), 410);
+  const triple = await multiQuote({ packageId: 'komplit-plus', quantity: 3 });
+  assert.equal(triple.packageId, 'komplit-plus');
+  assert.equal(triple.packageName, 'Komplit PLUS · 3×');
+  assert.equal(triple.baseAmount, 45000);
+  assert.equal(triple.amount, 45000 + triple.uniqueCode);
+  const confirmed = await (await api(multi, '/api/checkout/submit', form(buyer, triple, {}, { video: mp4() }), buyer)).json();
+  assert.equal(confirmed.order.packageName, triple.packageName);
+  assert.equal(confirmed.order.amount, triple.amount);
+  assert.ok(new URL(confirmed.whatsappUrl).searchParams.get('text').includes('Paket: ' + triple.packageName));
+  assert.equal(multi.CUSTOMER_DB.sqlite.prepare('SELECT base_amount FROM commerce_orders').get().base_amount, 45000);
+
   const fallback = fixture();
   const fallbackCatalog = structuredClone(settings.catalog);
   fallbackCatalog.cities.push({ name: 'Default Sintetis', pricingKey: 'missing-specific-city' });
