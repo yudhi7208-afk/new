@@ -47,7 +47,7 @@
       if (!canRotate()) return;
       changeSlide(1);
       queueRotation();
-    }, 6000);
+    }, 4000);
   }
 
   function renderToggle() {
