@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { Script } from 'node:vm';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { PAGE_DEFAULTS } from '../src/public-content-defaults.mjs';
 
@@ -22,6 +23,38 @@ const catalog = { cities: PAGE_DEFAULTS.filter(page => page.path.startsWith('/ar
 const payout = { bankName: 'BANK SINTETIS', bankAccount: 'TEST-ONLY', bankHolder: 'Contoh Sintetis', whatsapp: '6280000000000', maxUploadMb: 1 };
 const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
 const checkNoIndex = response => assert.match(response.headers.get('X-Robots-Tag') || '', /noindex/);
+
+// Exercise the actual inline hint emitted by the Worker, without loading an image.
+function checkPromoPreload(html, firstPoster) {
+  const early = html.match(/<script\b[^>]*id="pl-promo-early"[^>]*>(.*?)<\/script>/s);
+  assert.ok(early && early.index < html.search(/rel=['"]stylesheet['"]/), 'Discover the first poster before CSS.');
+  const script = new Script(early[1]);
+  function hints(time, url = '/', session = {}, local = {}) {
+    const links = [];
+    class HTMLDialogElement { showModal() {} }
+    script.runInNewContext({
+      window: { HTMLDialogElement }, HTMLDialogElement, location: new URL(url, primary), URLSearchParams,
+      Date: { now: () => Date.parse('2026-12-16T' + time + ':00+07:00') },
+      sessionStorage: { getItem: key => session[key] ?? null }, localStorage: { getItem: key => local[key] ?? null },
+      document: { createElement: tag => ({ tag }), head: { appendChild: link => links.push(link) } },
+    });
+    return links;
+  }
+  const links = hints('07:00');
+  assert.equal(links.length, 1);
+  const hint = links[0];
+  assert.deepEqual([hint.tag, hint.rel, hint.as, hint.fetchPriority, hint.href], ['link', 'preload', 'image', 'high', firstPoster]);
+  assert.ok(hint.imageSizes);
+  assert.deepEqual(hint.imageSrcset.split(',').map(item => item.trim().split(/\s+/)[0]),
+    ['/assets/web/promo-story-6k-640.webp', '/assets/web/promo-story-6k-720.webp', firstPoster]);
+  assert.equal(hints('20:57').length, 1);
+  assert.equal(hints('20:58').length, 0);
+  assert.equal(hints('06:59').length, 0);
+  assert.equal(hints('21:00', '/', { 'posloker-posting-hours-seen-v1': '1' }).length, 1);
+  for (const url of ['/#pilih-paket', '/#faq', '/?kota=Medan']) assert.equal(hints('12:00', url).length, 0, url);
+  assert.equal(hints('12:00', '/', { 'posloker-homepage-promo-seen-v2': '1' }).length, 0);
+  assert.equal(hints('12:00', '/', {}, { 'pl-preferences-v1': 'allow', 'pl-promo-until': '2000000000000' }).length, 0);
+}
 
 try {
   const db = await mf.getD1Database('CUSTOMER_DB');
@@ -42,6 +75,7 @@ try {
     const html = await response.text();
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
     assert.match(html, /<aside class="migration-preview"/);
+    assert.ok(html.includes('/assets/preview.css'));
     assert.match(await (await fetch(origin, '/robots.txt')).text(), /^User-agent: \*\nDisallow: \/\n$/);
     assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
   }
@@ -57,6 +91,7 @@ try {
     assert.ok(html.includes('<link rel="canonical" href="' + primary + page.path + '"'));
     if (html.includes('property="og:url"')) assert.ok(html.includes('property="og:url" content="' + primary + page.path + '"'));
     assert.ok(!html.includes('<aside class="migration-preview"') && !html.includes('Checkout Cloudflare hanya simulasi.'));
+    assert.ok(!html.includes('/assets/preview.css'), page.path);
     assert.ok(!html.includes("item.id !== 'komplit-plus'"), 'The package popup must not hide an offered Plus package.');
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
@@ -67,10 +102,16 @@ try {
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {
+      checkPromoPreload(html, promoSlides[0]);
+      assert.match(html, /<script\b(?=[^>]*\bdefer\b)[^>]*src="\/checkout\/preview-links\.js\b/);
+      assert.ok(!html.includes('/posloker-payment/assets/frontend.css'));
+      assert.match(html, /<img\b[^>]*srcset="[^"]*hero-480\.webp 480w[^"]*hero-800\.webp 800w/);
       const posters = [...html.matchAll(/<img\b[^>]*data-src="(\/assets\/web\/promo-[^"]+)"[^>]*>/g)];
       assert.deepEqual(posters.map(match => match[1]), promoSlides);
       assert.deepEqual(posters.filter(match => !/\shidden\b/.test(match[0])).map(match => match[1]), [promoSlides[0]]);
       assert.match(posters[0][0], /alt="[^"]*Instagram Story[^"]*Rp6\.000[^"]*24 jam/);
+      assert.match(posters[0][0], /fetchpriority="high"/);
+      assert.ok(posters.every(([tag]) => !/\s(?:src|srcset)=/.test(tag)), 'Do not force posters on ineligible views.');
       assert.ok(html.includes('>1 / ' + promoSlides.length + '</span>'));
     }
     assert.doesNotMatch(html, /<img [^>]*city-placeholder|--location-image:url\('[^']*\/cities\/[^']*\.(?:jpg|png)'/);
@@ -100,6 +141,16 @@ try {
   assert.equal(recovered.status, 302);
   assert.equal(recovered.headers.get('Location'), primary + '/area/tangerang-selatan/#paket-kota');
   assert.equal((await fetch(primary, '/pembayaran/?city=Medan&package=contoh')).status, 200);
+  const css = await (await fetch(primary, '/wp-content/themes/posloker-premium/assets/css/main.css')).text();
+  const fonts = [...css.matchAll(/url\(['"]?(\/assets\/fonts\/[^)'"]+\.woff2)/g)].map(match => match[1]);
+  assert.ok(fonts.length, 'Theme must reference the compressed local fonts.');
+  for (const path of fonts.concat(['hero-480', 'hero-800', 'logo-posloker', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
+    const response = await fetch(primary, path);
+    assert.equal(response.status, 200, path);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (path.endsWith('.woff2')) assert.equal(bytes.toString('ascii', 0, 4), 'wOF2', path);
+    else assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', path);
+  }
   for (const path of ['/privasi/', '/assets/web/posloker.png', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
     assert.equal((await fetch(primary, path)).status, 200, path);
   }

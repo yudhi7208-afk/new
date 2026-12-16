@@ -137,7 +137,9 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
     } });
   // The service mode is shared by both origins; live receipts remain usable
   // on workers.dev without falsely describing real transactions as simulation.
-  if (live) rewriter.on('.migration-preview', { element: el => el.remove() });
+  if (live) rewriter
+    .on('.migration-preview', { element: el => el.remove() })
+    .on('link[href="/assets/preview.css"]', { element: el => el.remove() });
   // Preserve source emphasis while fields have their original values.
   if (content.heading !== page.heading) rewriter.on(page.selectors.heading, { element: el => el.setInnerContent(content.heading) });
   if (content.intro !== page.intro) rewriter.on(page.selectors.intro, { element: el => el.setInnerContent(content.intro) });

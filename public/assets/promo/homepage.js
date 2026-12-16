@@ -20,7 +20,13 @@
   var lastSwipe = 0;
 
   function loadSlide(slide) {
-    if (!slide.hasAttribute('src')) slide.src = slide.dataset.src;
+    if (slide.hasAttribute('src')) return;
+    var preload = slide === image && document.getElementById('pl-promo-preload');
+    if (preload && preload.imageSrcset && preload.getAttribute('href') === slide.dataset.src) {
+      slide.sizes = preload.imageSizes;
+      slide.srcset = preload.imageSrcset;
+    }
+    slide.src = slide.dataset.src;
   }
 
   function changeSlide(step) {
