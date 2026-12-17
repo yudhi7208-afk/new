@@ -7,7 +7,8 @@
 // Start only the eligible first poster, before the order scripts and styles.
 (function () {
   if (!window.HTMLDialogElement || !HTMLDialogElement.prototype.showModal ||
-      location.hash || new URLSearchParams(location.search).has('kota')) return;
+      location.hash || new URLSearchParams(location.search).has('kota') ||
+      new URLSearchParams(location.search).get('service') === 'les-privat') return;
   var minutes = Math.floor(Date.now() / 60000 + 420) % 1440;
   var afterHours = minutes < 420 || minutes >= 1258;
   try {
@@ -73,7 +74,7 @@
 		</button>
 		<nav class="main-nav" id="primary-menu" aria-label="Menu utama">
 			<ul class="menu"><li><a href="/#layanan">Layanan</a></li><li><a href="/#cara-kerja">Cara Kerja</a></li><li><a href="/#area">Area Jangkauan</a></li><li><a href="/#pilih-paket">Harga</a></li><li><a href="/#faq">FAQ</a></li></ul>		</nav>
-		<a class="button button--small header-cta" href="/#pilih-paket">Pasang Lowongan</a>
+		<a class="button button--small header-cta" href="/#pilih-paket">Pasang Iklan</a>
 	</div>
 </header>
 <main id="main">
@@ -86,8 +87,8 @@
 				<h1>Lowongan Anda dilihat kandidat di <span>kota yang tepat.</span></h1>
 				<p class="hero-lead">Sebarkan informasi lowongan melalui Instagram, Facebook Page, dan grup Facebook lokal—cukup dalam satu pemesanan.</p>
 				<div class="hero-actions">
-					<a class="button" href="/#pilih-paket">Lihat Paket Kota<span aria-hidden="true">→</span></a>
-					<a class="text-link" href="/#cara-kerja"><span class="play">▶</span>Lihat cara kerjanya</a>
+					<a class="button" data-order-service="loker" href="/#pilih-paket">Posting Loker Guru</a>
+					<a class="button pl-tutor-cta" data-order-service="les-privat" href="/?service=les-privat#pilih-paket">Promosi Les Privat</a>
 				</div>
 				<div class="hero-trust">
 					<div class="avatar-stack"><span>HR</span><span>UM</span><span>+</span></div>
@@ -372,7 +373,7 @@
 <dialog id="pl-posting-hours" aria-labelledby="pl-hours-title" aria-describedby="pl-hours-description">
  <span class="pl-hours-label">Order online tetap buka 24 jam</span>
  <h2 id="pl-hours-title">🌙 Informasi Jam Posting</h2>
- <p id="pl-hours-description">Jam aktif posting kami pukul <strong data-pl-hours>07.00–21.00 WIB</strong>. Anda tetap bisa memesan, membayar, dan mengirim materi lowongan kapan saja.</p>
+ <p id="pl-hours-description">Jam aktif posting kami pukul <strong data-pl-hours>07.00–21.00 WIB</strong>. Anda tetap bisa memesan, membayar, dan mengirim materi iklan kapan saja.</p>
  <p>Pesanan yang belum diproses hingga jam tutup akan dilanjutkan pada jam operasional berikutnya, sesuai antrean.</p>
  <form method="dialog"><button type="submit" autofocus>Mengerti, Lanjut Order</button></form>
 </dialog>
@@ -380,7 +381,7 @@
 (function () {
  'use strict';
  var popup = document.getElementById('pl-posting-hours');
- if (!popup || typeof popup.showModal !== 'function' || location.hash || new URLSearchParams(location.search).has('kota')) return;
+ if (!popup || typeof popup.showModal !== 'function' || location.hash || new URLSearchParams(location.search).has('kota') || new URLSearchParams(location.search).get('service') === 'les-privat') return;
  var now = new Date();
  var wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
  var minutes = wib.getUTCHours() * 60 + wib.getUTCMinutes();
@@ -464,6 +465,33 @@ document.addEventListener('DOMContentLoaded', function () {
  }
  var city = document.querySelector('[data-calculator] [data-city]');
  if (!city || typeof poslokerData === 'undefined') return;
+ var serviceNav = document.querySelector('[data-calculator] .pl-services');
+ function changeService(service) {
+  if (service === poslokerData.service || !['loker','les-privat'].includes(service)) return;
+  var tutoring = service === 'les-privat';
+  var path = tutoring ? '/pembayaran/?service=les-privat' : '/pembayaran/';
+  poslokerData.service = service;
+  poslokerData.paymentUrl = path;
+  if (window.poslokerPayment) {
+   poslokerPayment.service = service;
+   poslokerPayment.checkoutUrl = poslokerPayment.confirmationUrl = path;
+  }
+  document.querySelectorAll('[data-posting]').forEach(function(link){
+   if (link.dataset.posting === service) link.setAttribute('aria-current','true');
+   else link.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('a[href^="/area/"]').forEach(function(link){
+   var area = new URL(link.href);
+   if (tutoring) area.searchParams.set('service',service);
+   else area.searchParams.delete('service');
+   link.setAttribute('href',area.pathname + area.search + area.hash);
+  });
+  var url = new URL(location.href);
+  if (tutoring) url.searchParams.set('service',service);
+  else url.searchParams.delete('service');
+  history.replaceState(history.state,'',url);
+  city.dispatchEvent(new CustomEvent('posloker:service-changed'));
+ }
  var wizard = document.createElement('dialog'); wizard.id = 'pl-order-wizard'; wizard.setAttribute('aria-labelledby','pl-w-title');
  if (typeof wizard.showModal !== 'function') return;
  document.body.appendChild(wizard);
@@ -472,17 +500,19 @@ document.addEventListener('DOMContentLoaded', function () {
  function shell(title) {
   wizard.classList.remove('pl-w-picking');
   wizard.innerHTML = '<button type="button" class="pl-w-close" aria-label="Tutup pilihan paket">×</button><h2 id="pl-w-title">'+escape(title)+'</h2>';
+  if (serviceNav) wizard.appendChild(serviceNav.cloneNode(true));
   wizard.querySelector('.pl-w-close').onclick = function(){wizard.close();};
  }
- function packages(option) {
-  var items = poslokerData.pricing[option.dataset.rule] || poslokerData.pricing.default || [];
+ function packages(option, selection) {
+  var items = poslokerData.packagesFor(option.dataset.rule);
+  wizardCity = option;
   shell('Pilih paket untuk '+option.value);
   var back = document.createElement('button'); back.type='button'; back.className='pl-w-back'; back.textContent='← Ganti kota'; back.onclick=search; wizard.appendChild(back);
   if (!items.length) { var empty=document.createElement('p');empty.textContent='Paket belum tersedia. Silakan pilih kota lain.';wizard.appendChild(empty);return; }
   wizard.classList.add('pl-w-picking');
   var panel=document.createElement('div'); panel.className='pl-w-panel';
   panel.append(...wizard.childNodes); wizard.appendChild(panel);
-  var previous=city.value===option.value && document.querySelector('[data-calculator] input[name="city-package"]:checked');
+  var previous=selection || (city.value===option.value && document.querySelector('[data-calculator] input[name="city-package"]:checked'));
   var current=previous?.value, currentQuantity=Number(previous?.dataset?.quantity || 1);
   var story=window.poslokerStoryChoice?.(items,'pl-w-package',current);
   if(story)panel.appendChild(story.card);
@@ -509,21 +539,26 @@ document.addEventListener('DOMContentLoaded', function () {
    url.searchParams.set('package',selected.id);
    if(quantity>1)url.searchParams.set('quantity',quantity);
    checkout.href=url.toString();
-   actions.querySelector('span').textContent=selected.name+(quantity>1?' · '+quantity+'×':'');
+   actions.querySelector('span').textContent=(poslokerData.service==='les-privat'?'Les Privat · ':'')+selected.name+(quantity>1?' · '+quantity+'×':'');
    actions.querySelector('strong').textContent=money.format(selected.price*quantity);
   }
   wizard.onclose=function(){
    var selected=panel.querySelector('input:checked');
    var quantity=Number(selected?.dataset.quantity || 1);
-   if(selected && selected.isConnected && (city.value!==option.value || selected.value!==current || quantity!==currentQuantity)){
+   // The dialog may have rebuilt its cards after a service switch. Compare
+   // against the inline picker, not the dialog's latest starting values.
+   var inline=city.form.querySelector('input[name="city-package"]:checked');
+   if(selected && selected.isConnected && (city.value!==option.value || selected.value!==inline?.value || quantity!==Number(inline?.dataset.quantity || 1))){
     city.dispatchEvent(new CustomEvent('posloker:wizard-choice',{detail:{option:option,packageId:selected.value,quantity:quantity}}));
    }
   };
   wizard.querySelectorAll('input').forEach(function(input){input.addEventListener('change',update);});update();
   wizard.scrollTop=0;back.focus({preventScroll:true});
  }
+ var wizardCity;
  function search() {
-  shell('Pilih kota lokasi lowongan');
+  wizardCity = null;
+  shell('Pilih kota tujuan iklan');
   var hint=document.createElement('p');hint.textContent='Ketik nama kota, lalu pilih hasil pencarian untuk melihat paket dan checkout.';wizard.appendChild(hint);
   var input=document.createElement('input');input.type='search';input.placeholder='Ketik nama kota lokasi';input.setAttribute('aria-label','Cari kota tujuan');input.autocomplete='off';wizard.appendChild(input);
   var results=document.createElement('div');results.className='pl-w-results';wizard.appendChild(results);
@@ -547,11 +582,23 @@ document.addEventListener('DOMContentLoaded', function () {
   var link=event.target.closest('a[href]');if(!link)return;
   var url=new URL(link.href,location.href);
   if(url.origin===location.origin && url.hash==='#pilih-paket'){
-   event.preventDefault();open(url.searchParams.get('kota') || city.value);
+   event.preventDefault();
+   if(link.dataset.posting){
+    if(link.dataset.posting===poslokerData.service)return;
+    var selected=wizard.querySelector('input:checked');
+    changeService(link.dataset.posting);
+    if(wizard.open && wizardCity){
+     packages(wizardCity,selected);
+     wizard.querySelector('[aria-current]').focus({preventScroll:true});
+    }
+    return;
+   }
+   if(link.dataset.orderService) changeService(link.dataset.orderService);
+   open(url.searchParams.get('kota') || city.value);
   }
  });
  var requested=new URLSearchParams(location.search).get('kota');
- if(location.hash==='#pilih-paket' || (requested && !location.hash)){open(requested);return;}
+ if(location.hash==='#pilih-paket' || ((requested || poslokerData.service==='les-privat') && !location.hash)){open(requested);return;}
  var hours=document.getElementById('pl-posting-hours');
  if(hours && hours.open){
   hours.querySelector('form').addEventListener('submit',function(){
@@ -611,7 +658,7 @@ var poslokerPayment = {"checkoutUrl":"https://posloker.my.id/pembayaran/","confi
 var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my.id/pembayaran/","siteName":"Pos Loker Kamu di Sosial Media","pricing":{"default":[{"id":"promo-komplit","name":"Paket Komplit","price":10000,"badge":"Promo Perkenalan","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"medan":[{"id":"ig","name":"Paket IG","price":15000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-story","name":"Paket IG + Story","price":17500,"features":["Instagram Feed","Instagram Story 1x","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":20000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb-story","name":"Paket IG + FB + Story","price":25000,"features":["Instagram Feed","Facebook Page","Instagram Story 1x","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":35000,"badge":"Jangkauan Terlengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":50000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"batam":[{"id":"ig","name":"Paket IG","price":10000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":15000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":20000,"badge":"Paling Lengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 3x \u2014 1x sehari selama 3 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 3x \u2014 1x sehari selama 3 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"palembang":[{"id":"ig","name":"Paket IG","price":10000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":15000,"badge":"Paling Hemat","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story 1x","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story 1x","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"balikpapan":[{"id":"ig","name":"Paket IG","price":12500,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":15000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":20000,"badge":"Paling Lengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story 1x","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story 1x","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"surabaya":[{"id":"ig","name":"Paket IG","price":10000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":12500,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"promo-komplit","name":"Paket Komplit","price":17500,"features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"gresik":[{"id":"ig","name":"Paket IG","price":10000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":12500,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"promo-komplit","name":"Paket Komplit","price":17500,"features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"sidoarjo":[{"id":"ig","name":"Paket IG","price":10000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":12500,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"promo-komplit","name":"Paket Komplit","price":17500,"features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":35000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"binjai":[{"id":"ig","name":"Paket IG","price":15000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":20000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":35000,"badge":"Jangkauan Terlengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":50000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"deli-serdang":[{"id":"ig","name":"Paket IG","price":15000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":20000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":35000,"badge":"Jangkauan Terlengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":50000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"lubuk-pakam":[{"id":"ig","name":"Paket IG","price":15000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":20000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":35000,"badge":"Jangkauan Terlengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":50000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"tanjung-morawa":[{"id":"ig","name":"Paket IG","price":15000,"features":["Instagram Feed","Instagram Carousel hingga 10 slide"]},{"id":"ig-fb","name":"Paket IG + FB","price":20000,"features":["Instagram Feed","Facebook Page","Instagram Carousel hingga 10 slide"]},{"id":"komplit","name":"Paket Komplit","price":35000,"badge":"Jangkauan Terlengkap","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":50000,"badge":"Komplit + Reel","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Story 5x \u2014 1x sehari selama 5 hari","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"samarinda":[{"id":"promo-komplit","name":"Paket Komplit","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"jakarta":[{"id":"promo-komplit","name":"Paket Komplit","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"tangerang":[{"id":"promo-komplit","name":"Paket Komplit","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}],"tangerang-selatan":[{"id":"promo-komplit","name":"Paket Komplit","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Carousel hingga 10 slide"]},{"id":"komplit-plus","name":"Komplit PLUS","price":0,"badge":"Gratis Sementara","features":["Instagram Feed","Facebook Page","Facebook Group lokal","Instagram Story","Instagram Reel","Instagram Carousel hingga 10 slide"]}]}};
 //# sourceURL=posloker-main-js-extra
 </script>
-<script id="posloker-main-js" src="/wp-content/themes/posloker-premium/assets/js/main.js?v=package-qty"></script>
+<script id="posloker-main-js" src="/wp-content/themes/posloker-premium/assets/js/main.js?v=services-1"></script>
 
 
 <!-- posloker-homepage-promo-v3 -->

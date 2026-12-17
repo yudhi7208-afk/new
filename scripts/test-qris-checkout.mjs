@@ -9,7 +9,7 @@ const qrPath = '/checkout/qris-nusa-digital-20261124.jpg';
 const quote = { id: 'quote_'+'a'.repeat(32), city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
 
-async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit', query = '', wrongQuote = null } = {}) {
+async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit', query = '', wrongQuote = null, receipt = null } = {}) {
   const catalog = withStoryPackages({cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[
     {id:'komplit',name:'Paket Komplit',price:baseAmount},
     {id:'komplit-plus',name:'Komplit PLUS',price:50000},
@@ -28,30 +28,38 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
   }));
   const $ = id => { assert.ok(els.has(id), 'Missing checkout element: '+id); return els.get(id); };
   $('qrisImage').dataset.src = qrPath;
-  const written = [];
+  $('orderForm').reset = () => {};
+  const written = [], navigations = [];
   const body = { classList: { toggle(){} } };
   let tick, time = Date.now();
   class TestDate extends Date { static now() { return time; } }
   runInNewContext(script,{
     document: { getElementById:$, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
-    navigator: { clipboard: { async writeText(value){written.push(value);} } }, location: { search:selected?'?city=Medan&package='+packageId+query:'', hash:'' },
+    navigator: { clipboard: { async writeText(value){written.push(value);} } },
+    location: { search:receipt ? '?order='+receipt.id+query : selected?'?city=Medan&package='+packageId+query:'', hash:receipt ? '#key='+'f'.repeat(64) : '', assign(url){ navigations.push(url); } },
+    history: { replaceState(){} }, matchMedia: () => ({ matches:false }),
     crypto, Intl, URLSearchParams, AbortController, Date:TestDate, clearTimeout(){}, clearInterval(){}, setTimeout(){}, setInterval(callback){tick=callback;}, addEventListener(){},
     sessionStorage: { getItem:k => storage.get(k), setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k) },
     async fetch(path, options) {
-      if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog, payment:{limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
+      if (receipt) {
+        assert.equal(path, '/api/checkout/receipt');
+        return Response.json({ order:receipt });
+      }
+      if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog, payment:{tutoringSurcharge:2500,limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
       assert.equal(path,'/api/checkout/quote');
       const input = JSON.parse(options.body);
       requests.push(input);
-      const count = input.quantity ?? 1, subtotal = count * item.price;
+      const tutoring = input.service === 'les-privat';
+      const count = input.quantity ?? 1, subtotal = count * (item.price + (tutoring ? 2500 : 0));
       const uniqueCode = subtotal ? quote.uniqueCode : 0;
-      const packageName = count === 1 ? item.name : item.name + ' · ' + count + '×';
+      const packageName = (tutoring ? 'Promosi Les Privat · ' : '') + (count === 1 ? item.name : item.name + ' · ' + count + '×');
       return Response.json({ preview, quote:{ ...quote,packageId,packageName,baseAmount:subtotal,uniqueCode,amount:subtotal+uniqueCode,expiresAt:expire?Date.now()-10000:quote.expiresAt,...wrongQuote } });
     },
   });
   await wait();
   assert.equal($('pageError').hidden,true,$('pageError').textContent);
   assert.equal($('quoteError').hidden,!wrongQuote,$('quoteError').textContent);
-  return { $, written, expireQuote() { time=quote.expiresAt+1; tick(); } };
+  return { $, written, navigations, expireQuote() { time=quote.expiresAt+1; tick(); } };
 }
 
 const storage = new Map(), requests = [];
@@ -93,6 +101,53 @@ for (const count of [2,3]) {
   assert.equal(requests.at(-1).resumeId, quote.id);
 }
 assert.equal(storage.size, 3);
+
+// Reuse the exact same form and upload policies, but never a job quote, for tutoring.
+const tutoringQuery = '&service=les-privat';
+const tutoringOrder = await load({ storage, requests, query:tutoringQuery });
+assert.deepEqual(requests.at(-1), { city:'Medan', packageId:'komplit', service:'les-privat' });
+assert.equal(tutoringOrder.$('summaryPackage').textContent, 'Promosi Les Privat · Paket Komplit');
+assert.equal(tutoringOrder.$('paymentReminderPackage').textContent, 'Medan · Promosi Les Privat · Paket Komplit');
+assert.match(tutoringOrder.$('qrisAmount').textContent, /37\.507/);
+assert.equal(tutoringOrder.$('choosePackage').href, '/?kota=Medan&service=les-privat#pilih-paket');
+tutoringOrder.$('acknowledgePaymentButton').handlers.click();
+tutoringOrder.$('continueButton').handlers.click();
+assert.equal(tutoringOrder.$('confirmationStep').hidden, false);
+assert.equal(tutoringOrder.$('confirmationTitle').textContent, 'Posting Khusus Promosi Jasa Les Privat');
+assert.match(tutoringOrder.$('materialsChoice').textContent, /poster les privat/i);
+assert.match(tutoringOrder.$('adText').placeholder, /les privat/i);
+assert.match(tutoringOrder.$('caption').placeholder, /les privat/i);
+assert.equal(tutoringOrder.$('proofInput').required, true);
+assert.equal(tutoringOrder.$('videoSection').hidden, true);
+await load({ storage, requests, query:tutoringQuery });
+assert.equal(requests.at(-1).resumeId, quote.id);
+await load({ storage, requests, query:'&service=loker' });
+assert.deepEqual(requests.at(-1), { city:'Medan', packageId:'komplit', resumeId:quote.id });
+const tutoringMulti = await load({ storage, requests, query:tutoringQuery+'&quantity=2' });
+assert.deepEqual(requests.at(-1), { city:'Medan', packageId:'komplit', service:'les-privat', quantity:2 });
+assert.match(tutoringMulti.$('quantityBreakdown').textContent, /2 × Rp\s?37\.500 = Rp\s?75\.000/);
+assert.match(tutoringMulti.$('qrisAmount').textContent, /75\.007/);
+const tutoringStory = await load({ packageId:'story-7x', query:tutoringQuery });
+assert.match(tutoringStory.$('qrisAmount').textContent, /42\.507/);
+const tutoringPlus = await load({ packageId:'komplit-plus', query:tutoringQuery+'&quantity=3' });
+assert.match(tutoringPlus.$('qrisAmount').textContent, /157\.507/);
+assert.equal(tutoringPlus.$('videoInput').disabled, false);
+for (const query of ['&service=', '&service=other', tutoringQuery+'&service=loker', tutoringQuery+tutoringQuery]) {
+  const forbiddenRequests = [];
+  const invalid = await load({ query, requests:forbiddenRequests });
+  assert.equal(invalid.$('qrisCard').hidden, true);
+  assert.equal(forbiddenRequests.length, 0);
+}
+for (const wrongQuote of [{ packageName:'Paket Komplit' }, { baseAmount:35000, amount:35007 }]) {
+  const mismatch = await load({ query:tutoringQuery, wrongQuote });
+  assert.equal(mismatch.$('qrisCard').hidden, true);
+  assert.equal(mismatch.$('continueButton').disabled, true);
+}
+const reopened = await load({ receipt:{ id:'cf_'+'a'.repeat(32), packageName:'Promosi Les Privat · Paket Komplit', isTest:false }, query:'&service=loker' });
+assert.equal(reopened.$('serviceLabel').textContent, 'PROMOSI LES PRIVAT');
+reopened.$('newOrderButton').handlers.click();
+assert.deepEqual(reopened.navigations, ['/?service=les-privat#pilih-paket']);
+
 const plus = await load({ packageId:'komplit-plus', query:'&quantity=3' });
 assert.match(plus.$('qrisAmount').textContent, /150\.007/);
 plus.$('acknowledgePaymentButton').handlers.click();
@@ -145,4 +200,4 @@ for (const options of [{preview:true},{expire:true},{baseAmount:0},{selected:fal
   assert.notEqual($('paymentDialog').open,true);
   if (options.baseAmount === 0) assert.equal($('proofInput').required,false);
 }
-console.log('QRIS checkout UI checks passed: quantity validation, resume isolation, PLUS, Story, exact totals, proof required, and no QR for invalid/unpaid quote states.');
+console.log('QRIS checkout UI checks passed: job and tutoring orders, quantity validation, resume isolation, PLUS, Story, exact totals, proof required, and no QR for invalid/unpaid quote states.');

@@ -223,6 +223,50 @@ try {
   assert.ok(new URL(confirmed.whatsappUrl).searchParams.get('text').includes('Paket: ' + triple.packageName));
   assert.equal(multi.CUSTOMER_DB.sqlite.prepare('SELECT base_amount FROM commerce_orders').get().base_amount, 45000);
 
+  const tutoring = fixture(), tutor = await session(tutoring);
+  const tutorQuote = async (options = {}) => (await (await api(tutoring, '/api/checkout/quote', {
+    city: 'Kota Sintetis', packageId: 'singkat', service: 'les-privat', ...options,
+  }, tutor)).json()).quote;
+  for (const service of [null, false, 1, ['loker'], {}, '', 'lesson', 'LES-PRIVAT']) {
+    await rejected(() => tutorQuote({ service }), 400);
+  }
+  await rejected(() => tutorQuote({ price: 10000 }), 400);
+  await rejected(() => tutorQuote({ packageId: 'story-3x', quantity: 2 }), 400);
+  assert.equal(count(tutoring, 'checkout_quotes'), 0);
+  const vacancy = await tutorQuote({ service: 'loker' });
+  assert.equal(vacancy.baseAmount, 10000);
+  assert.equal(vacancy.packageName, 'Singkat');
+  assert.deepEqual(await tutorQuote({ service: undefined, resumeId: vacancy.id }), vacancy);
+  const tutoringSingle = await tutorQuote();
+  assert.equal(tutoringSingle.baseAmount, 12500);
+  assert.equal(tutoringSingle.packageName, 'Promosi Les Privat · Singkat');
+  assert.deepEqual(await tutorQuote({ resumeId: tutoringSingle.id }), tutoringSingle);
+  await rejected(() => tutorQuote({ resumeId: vacancy.id }), 410);
+  await rejected(() => tutorQuote({ service: 'loker', resumeId: tutoringSingle.id }), 410);
+  assert.equal((await tutorQuote({ city: 'Gratis Sintetis' })).baseAmount, 2500);
+  for (const [days, amount] of [[1, 8500], [3, 19500], [7, 42500], [10, 57500]]) {
+    const story = await tutorQuote({ packageId: `story-${days}x` });
+    assert.equal(story.baseAmount, amount);
+    assert.equal(story.packageName, `Promosi Les Privat · IG Story saja · ${days}×`);
+  }
+  assert.equal((await tutorQuote({ quantity: 2 })).baseAmount, 25000);
+  const tutoringPlus = await tutorQuote({ packageId: 'komplit-plus', quantity: 3 });
+  assert.equal(tutoringPlus.packageName, 'Promosi Les Privat · Komplit PLUS · 3×');
+  assert.equal(tutoringPlus.baseAmount, 52500);
+  assert.equal(tutoringPlus.amount, 52500 + tutoringPlus.uniqueCode);
+  await rejected(() => api(tutoring, '/api/checkout/submit', form(tutor, vacancy, { service: 'les-privat' }), tutor), 400);
+  await rejected(() => api(tutoring, '/api/checkout/submit', form(tutor, tutoringSingle, {}, { video: mp4() }), tutor), 400);
+  const tutoringResult = await (await api(tutoring, '/api/checkout/submit',
+    form(tutor, tutoringPlus, { adText: '', caption: '' }, { materials: pdf(), video: mp4() }), tutor)).json();
+  assert.equal(tutoringResult.order.packageName, tutoringPlus.packageName);
+  assert.equal(tutoringResult.order.amount, tutoringPlus.amount);
+  assert.ok(new URL(tutoringResult.whatsappUrl).searchParams.get('text').includes('Paket: ' + tutoringPlus.packageName));
+  const savedTutor = tutoring.CUSTOMER_DB.sqlite.prepare('SELECT package_id, package_name, base_amount, ad_text FROM commerce_orders').get();
+  assert.equal(savedTutor.package_id, 'komplit-plus');
+  assert.equal(savedTutor.package_name, tutoringPlus.packageName);
+  assert.equal(savedTutor.base_amount, 52500);
+  assert.equal(savedTutor.ad_text, '');
+
   const fallback = fixture();
   const fallbackCatalog = structuredClone(settings.catalog);
   fallbackCatalog.cities.push({ name: 'Default Sintetis', pricingKey: 'missing-specific-city' });

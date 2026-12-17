@@ -51,7 +51,7 @@ function checkPromoPreload(html, firstPoster) {
   assert.equal(hints('20:58').length, 0);
   assert.equal(hints('06:59').length, 0);
   assert.equal(hints('21:00', '/', { 'posloker-posting-hours-seen-v1': '1' }).length, 1);
-  for (const url of ['/#pilih-paket', '/#faq', '/?kota=Medan']) assert.equal(hints('12:00', url).length, 0, url);
+  for (const url of ['/#pilih-paket', '/#faq', '/?kota=Medan', '/?service=les-privat']) assert.equal(hints('12:00', url).length, 0, url);
   assert.equal(hints('12:00', '/', { 'posloker-homepage-promo-seen-v2': '1' }).length, 0);
   assert.equal(hints('12:00', '/', {}, { 'pl-preferences-v1': 'allow', 'pl-promo-until': '2000000000000' }).length, 0);
 }
@@ -98,8 +98,10 @@ try {
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
     assert.ok(html.includes('href="/privasi/"'));
     if (page.path !== '/area/') {
-      assert.ok(html.includes('href="/assets/story-picker.css?v=package-schedule"'), page.path);
-      assert.ok(html.includes('src="/checkout/preview-links.js?v=package-qty"'), page.path);
+      assert.ok(html.includes('href="/assets/story-picker.css?v=services-1"'), page.path);
+      assert.ok(html.includes('src="/checkout/preview-links.js?v=services-1"'), page.path);
+      assert.match(html, /data-posting="loker"[^>]*aria-current="true">Posting Loker Guru/);
+      assert.match(html, /data-posting="les-privat"[^>]*>Promosi Les Privat/);
       const picker = html.indexOf('src="/assets/story-picker.js?v=package-schedule"');
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
@@ -135,6 +137,19 @@ try {
       assert.doesNotMatch(html, /href="\/pembayaran\/\?city=[^"&]+"/);
       assert.match(html, /href="\/pembayaran\/\?city=[^"]+&amp;package=contoh"/);
       assert.match(html, /name="description" content="[^"]+Bayar lewat QRIS\."/);
+      const tutoring = await (await fetch(primary, page.path + '?service=les-privat')).text();
+      assert.match(tutoring, /data-posting="les-privat"[^>]*aria-current="true">Promosi Les Privat/);
+      assert.match(tutoring, /data-package-id="contoh" data-unit-price="12500"/);
+      assert.match(tutoring, /data-package-id="story-7x" data-unit-price="42500"/);
+      assert.match(tutoring, /<h1>Promosi Les Privat di /);
+      const links = [...tutoring.matchAll(/href="(\/pembayaran\/\?[^"]+)"/g)];
+      assert.equal(links.length, 5, page.path);
+      for (const [, href] of links) {
+        const link = new URL(href.replaceAll('&amp;', '&'), primary);
+        assert.equal(link.searchParams.get('city'), page.label);
+        assert.equal(link.searchParams.get('service'), 'les-privat');
+        assert.ok(link.searchParams.has('package'));
+      }
     }
     assert.ok(!html.includes(payout.bankAccount) && !html.includes(payout.bankHolder), 'Private bank data does not enter the public page.');
   }
@@ -143,6 +158,16 @@ try {
   const recovered = await fetch(primary, '/pembayaran/?city=Tangerang+Selatan');
   assert.equal(recovered.status, 302);
   assert.equal(recovered.headers.get('Location'), primary + '/area/tangerang-selatan/#paket-kota');
+  const tutorRedirect = await fetch(primary, '/pembayaran/?city=Tangerang+Selatan&service=les-privat');
+  assert.equal(tutorRedirect.headers.get('Location'), primary + '/area/tangerang-selatan/?service=les-privat#paket-kota');
+  const tutorHome = await (await fetch(primary, '/?service=les-privat&kota=Medan')).text();
+  assert.match(tutorHome, /data-posting="les-privat"[^>]*aria-current="true"/);
+  assert.match(tutorHome, /"paymentUrl":"\/pembayaran\/\?service=les-privat"/);
+  assert.match(tutorHome, /"checkoutUrl":"\/pembayaran\/\?service=les-privat"/);
+  assert.match(tutorHome, /"surcharge":2500/);
+  assert.ok(tutorHome.includes('href="/area/medan/?service=les-privat"'));
+  const tutorDirectory = await (await fetch(primary, '/area/?service=les-privat')).text();
+  assert.ok(tutorDirectory.includes('href="/area/medan/?service=les-privat"'));
   assert.equal((await fetch(primary, '/pembayaran/?city=Medan&package=contoh')).status, 200);
   const css = await (await fetch(primary, '/wp-content/themes/posloker-premium/assets/css/main.css')).text();
   const fonts = [...css.matchAll(/url\(['"]?(\/assets\/fonts\/[^)'"]+\.woff2)/g)].map(match => match[1]);
@@ -180,6 +205,7 @@ try {
     const sessionResponse = await fetch(origin, '/api/checkout/session'); checkNoIndex(sessionResponse);
     assert.equal(sessionResponse.status, 200);
     const session = await sessionResponse.json();
+    assert.equal(session.payment.tutoringSurcharge, 2500);
     assert.equal(session.preview, false); assert.equal(session.canSubmit, true);
     assert.match(session.csrfToken, /^[a-f0-9]{64}$/); assert.ok(sessionResponse.headers.has('Set-Cookie'));
     assert.ok(!['bankName', 'bankAccount', 'bankHolder'].some(key => Object.hasOwn(session.payment, key)));

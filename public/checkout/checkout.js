@@ -3,6 +3,10 @@
   const $ = id => document.getElementById(id);
   const state = { catalog: null, selection: null, payment: null, csrfToken: '', preview: true, canSubmit: false, quote: null, quoteTicket: 0, quoteExpired: false, submitting: false, uncertain: false, attempt: null, idempotencyKey: crypto.randomUUID(), receiptId: null, receiptKey: '', step: 1 };
   const initial = new URLSearchParams(location.search);
+  const services = initial.getAll('service');
+  const service = services.length > 1 ? null : (services[0] ?? 'loker');
+  const tutoring = service === 'les-privat';
+  const tutoringPrefix = 'Promosi Les Privat · ';
   let quoteTimer;
   let paymentDialogShown = false, paymentDialogReturnFocus = null;
   const money = value => Number.isSafeInteger(Number(value)) ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value)) : '—';
@@ -41,6 +45,7 @@
     return '1× posting per hari selama ' + quantity + ' hari.';
   }
   function resolveSelection() {
+    if (!tutoring && service !== 'loker') return null;
     const requestedCity = (initial.get('city') || '').trim(), requestedPackage = (initial.get('package') || '').trim();
     const quantities = initial.getAll('quantity');
     if (!requestedCity || !requestedPackage || quantities.length > 1 || (quantities.length && !/^[123]$/.test(quantities[0]))) return null;
@@ -51,12 +56,24 @@
     const packages = state.catalog.pricing[city.pricingKey] || state.catalog.pricing.default;
     const item = Array.isArray(packages) ? packages.find(candidate => candidate.id === requestedPackage) : null;
     if (!item) return null;
-    const name = quantity === 1 ? item.name : item.name + ' · ' + quantity + '×';
-    return { city, quantity, item: { ...item, name } };
+    // A fixed Story tier counts as one package. Other packages multiply the
+    // adjusted unit price. The total must also match the server's quote below.
+    const surcharge = tutoring ? state.payment.tutoringSurcharge : 0;
+    if (!Number.isSafeInteger(surcharge) || surcharge < 0) return null;
+    const price = item.price + surcharge;
+    const name = (tutoring ? tutoringPrefix : '') + item.name + (quantity === 1 ? '' : ' · ' + quantity + '×');
+    return { city, quantity, item: { ...item, price, name } };
+  }
+  function pickerUrl(isTutoring, city) {
+    const params = new URLSearchParams();
+    if (city) params.set('kota', city);
+    if (isTutoring) params.set('service', 'les-privat');
+    const query = params.toString();
+    return '/' + (query ? '?' + query : '') + '#pilih-paket';
   }
   function renderSelection() {
     const requested = state.catalog?.cities.find(c => slug(c.name) === slug(initial.get('city') || ''));
-    $('choosePackage').href = requested ? '/?kota=' + encodeURIComponent(requested.name) + '#pilih-paket' : '/#pilih-paket';
+    $('choosePackage').href = pickerUrl(tutoring, requested?.name);
     if (requested) text('choosePackage', 'Pilih paket ' + requested.name + ' →');
     $('orderSelectionNotice').hidden = Boolean(state.selection);
     const item = selectedPackage();
@@ -110,7 +127,9 @@
       download.removeAttribute('href');
     }
     $('paymentReminder').hidden = !showReminder;
-    message('paymentReminderPackage', showReminder && state.selection?.quantity > 1 ? quote.city + ' · ' + quote.packageName + ' — ' + postingSchedule(state.selection.quantity) : '');
+    const multiple = state.selection?.quantity > 1;
+    message('paymentReminderPackage', showReminder && (tutoring || multiple)
+      ? quote.city + ' · ' + quote.packageName + (multiple ? ' — ' + postingSchedule(state.selection.quantity) : '') : '');
     text('paymentReminderAmount', showReminder ? money(quote.amount) : '—');
     const dialogEligible = showReminder && $('quoteLoading').hidden && $('bootStatus').hidden && $('pageError').hidden && $('quoteError').hidden;
     $('showPaymentInstructionsButton').hidden = !dialogEligible || typeof $('paymentDialog').showModal !== 'function';
@@ -124,6 +143,16 @@
     else text('summaryAmountHint', 'Nominal harus sama, termasuk kode unik untuk verifikasi.');
     if (!state.preview) text('modeNotice', quote?.baseAmount === 0 ? 'Paket gratis tidak memerlukan pembayaran. Periksa kembali data dan materi sebelum dikirim.' : 'Periksa kembali data dan materi sebelum dikirim. Konfirmasi pembayaran akan diperiksa secara manual.');
   }
+  function renderServiceHeading(isTutoring) {
+    document.title = (state.preview ? 'Simulasi Pemesanan' : 'Pemesanan') + (isTutoring ? ' Promosi Les Privat' : '') + ' — PosLoker';
+    text('serviceLabel', isTutoring ? 'PROMOSI LES PRIVAT' : 'PEMESANAN POSLOKER');
+    text('orderIntro', isTutoring
+      ? 'Periksa paket promosi les privat dan total pembayaran sebelum mengirim materi iklan.'
+      : 'Cek ringkasan order dan informasi pembayaran, lalu lengkapi konfirmasi serta materi lowongan.');
+    const home = isTutoring ? '/?service=les-privat' : '/';
+    $('checkoutHome').href = home;
+    $('footerHome').href = home;
+  }
   function renderMode() {
     $('promoEmailField').hidden = state.preview;
     if (state.preview) $('promoEmail').checked = false;
@@ -131,9 +160,21 @@
     if (/^62\d{8,13}$/.test(support)) $('paidHelpLink').href = 'https://wa.me/' + support;
     $('summaryTestBadge').hidden = !state.preview; $('receiptTestBadge').hidden = !state.preview;
     $('receiptWarning').hidden = !state.preview; $('accessNotice').hidden = !state.preview || state.canSubmit;
-    document.title = state.preview ? 'Simulasi Pemesanan — PosLoker' : 'Pemesanan — PosLoker';
+    renderServiceHeading(tutoring);
     text('freeDescription', state.preview ? 'Materi tetap akan diperiksa oleh pengelola. Di halaman ini, semua pesanan merupakan simulasi.' : 'Materi akan diperiksa oleh tim PosLoker sebelum dipublikasikan.');
     text('confirmationDescription', state.preview ? 'Gunakan data dan berkas contoh untuk simulasi.' : 'Lengkapi data pemesan dan unggah materi lowongan Anda.');
+    if (tutoring) {
+      text('confirmationTitle', 'Posting Khusus Promosi Jasa Les Privat');
+      if (!state.preview) text('confirmationDescription', 'Lengkapi data pemesan dan unggah poster. Informasi di poster tidak perlu diketik ulang.');
+      text('reminderUploads', 'Lengkapi data pemesan, lalu unggah bukti pembayaran yang jelas dan poster les privat.');
+      text('materialsLabel', 'Poster les privat (gambar/PDF)');
+      text('materialsChoice', 'Pilih poster les privat');
+      text('materialsAdvice', 'JPG, PNG, WebP, atau PDF. Jika poster sudah lengkap, kosongkan kolom materi teks.');
+      text('adTextAdvice', 'Belum punya poster? Tuliskan teks promosi untuk dibuatkan desain.');
+      text('adTextLabel', 'Teks promosi les privat');
+      $('adText').placeholder = 'Tulis isi iklan les privat di sini…';
+      $('caption').placeholder = 'Caption untuk posting promosi les privat…';
+    }
     text('modeNotice', state.preview ? 'Pesanan dari halaman ini diberi label Simulasi dan hanya tersimpan di Cloudflare. Tidak ada publikasi atau pesan WhatsApp otomatis.' : 'Periksa kembali data dan materi sebelum dikirim. Konfirmasi pembayaran akan diperiksa secara manual.');
     text('proofTitle', state.preview ? 'Contoh bukti pembayaran *' : 'Bukti pembayaran *');
     text('proofChoiceLabel', state.preview ? 'Pilih contoh bukti pembayaran' : 'Pilih bukti pembayaran');
@@ -201,7 +242,7 @@
     configureUploads(); updateExpiry(); clearInterval(quoteTimer); quoteTimer = setInterval(updateExpiry, 1000);
   }
   function quoteKey() {
-    const key = 'pl-quote:' + [state.preview, selectedCity().name, selectedPackage().id].join(':');
+    const key = 'pl-quote:' + [state.preview, selectedCity().name, selectedPackage().id].join(':') + (tutoring ? ':service=les-privat' : '');
     return state.selection.quantity === 1 ? key : key + ':quantity=' + state.selection.quantity;
   }
   function forgetQuote() {
@@ -218,6 +259,7 @@
     for (const id of ['summaryBase', 'summaryCode', 'summaryAmount']) text(id, '—'); text('summaryCity', city.name); text('summaryPackage', item.name); text('quoteExpiry', '', ''); updateButtons();
     try {
       const body = { city: city.name, packageId: item.id };
+      if (tutoring) body.service = service;
       if (state.selection.quantity > 1) body.quantity = state.selection.quantity;
       try {
         const saved = sessionStorage.getItem(quoteKey());
@@ -346,6 +388,11 @@
     if (!order || !order.id || order.isTest !== state.preview) throw Object.assign(new Error('Hasil pesanan belum dapat dipastikan. Hubungi pengelola sebelum mencoba lagi.'), { uncertain: true });
     if (typeof order.id !== 'string' || !/^cf_[a-f0-9]{32}$/.test(order.id) || (result.receiptKey !== undefined && (typeof result.receiptKey !== 'string' || !/^[a-f0-9]{64}$/.test(result.receiptKey)))) throw Object.assign(new Error('Tautan ringkasan belum dapat dipastikan. Hubungi pengelola sebelum mencoba lagi.'), { uncertain: true });
     if (state.quote) forgetQuote();
+    // Bookmarked receipts have only an order ID and a private fragment.
+    // Use the saved package instead of trusting any service in the URL.
+    state.receiptTutoring = order.packageName?.startsWith(tutoringPrefix) === true;
+    renderServiceHeading(state.receiptTutoring);
+    text('orderIntro', 'Berikut ringkasan dan status pesanan Anda.');
     if (result.receiptKey) state.receiptKey = result.receiptKey;
     else if (state.receiptId && state.receiptId !== order.id) state.receiptKey = '';
     if (state.receiptKey) text('receiptDescription', (state.preview ? 'Data telah diterima di Cloudflare dan dapat diperiksa melalui panel pengelola.' : 'Materi dan konfirmasi Anda akan diperiksa oleh tim PosLoker.') + ' Simpan tautan halaman ini untuk memeriksa status nanti. Tautan ini bersifat pribadi.');
@@ -393,7 +440,7 @@
     $(clear).addEventListener('click', () => { $(input).value = ''; renderChosen(input, list, clear); });
   }
   $('refreshReceiptButton').addEventListener('click', async () => { if (!state.receiptId) return; $('refreshReceiptButton').disabled = true; try { await loadReceipt(state.receiptId); notice('Status pesanan diperbarui.'); } catch (error) { message('pageError', error.message); } finally { $('refreshReceiptButton').disabled = false; } });
-  $('newOrderButton').addEventListener('click', () => { location.assign('/#pilih-paket'); });
+  $('newOrderButton').addEventListener('click', () => { location.assign(pickerUrl(state.receiptTutoring)); });
   $('qrisImage').addEventListener('error', () => { $('qrisImageError').hidden = false; });
   $('qrisImage').addEventListener('load', () => { $('qrisImageError').hidden = true; });
   async function copyAmount() {

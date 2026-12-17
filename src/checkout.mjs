@@ -1,5 +1,6 @@
 import { HttpError, requireAdmin } from './admin-auth.mjs';
 import { withStoryPackages } from './story-packages.mjs';
+import { tutoring as tutoringService } from './posting-services.mjs';
 
 // Public checkout contains no source customer data or runtime settings.
 const COOKIE = '__Host-posloker-checkout';
@@ -155,7 +156,7 @@ async function sessionOf(request, db) {
 async function getSession(request, env, db, settings) {
   const canSubmit = !settings.preview || Boolean(await requireAdmin(request, env));
   const view = csrfToken => ({ csrfToken, catalog: settings.catalog, payment: {
-    whatsapp: settings.payout.whatsapp, limits: settings.limits,
+    whatsapp: settings.payout.whatsapp, limits: settings.limits, tutoringSurcharge: tutoringService.surcharge,
   }, preview: settings.preview, canSubmit });
   // Viewing a preview catalog must not allocate persistent sessions or counters.
   // Only an authenticated owner can begin a simulated checkout.
@@ -182,15 +183,23 @@ function quoteDto(quote) {
 async function createQuote(request, db, session, settings) {
   csrf(request.headers.get('X-CSRF-Token'), session);
   const input = await readJson(request);
-  if (Object.keys(input).some(key => !['city','packageId','quantity','resumeId'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
+  if (Object.keys(input).some(key => !['city','packageId','quantity','resumeId','service'].includes(key))) throw new HttpError(400, 'Pilihan paket tidak valid.');
+  const { service = 'loker' } = input;
+  if (service !== 'loker' && service !== tutoringService.id) throw new HttpError(400, 'Jenis layanan tidak valid.');
   const city = simpleText(input.city, 100, true), packageId = simpleText(input.packageId, 100, true);
   const base = selectedPackage(settings, city, packageId);
   const quantity = Object.hasOwn(input, 'quantity') ? input.quantity : 1;
   if (![1, 2, 3].includes(quantity) || (quantity !== 1 && /^story-\d+x$/.test(base.id))) {
     throw new HttpError(400, 'Jumlah paket tidak valid.');
   }
-  // Keep the original package ID for upload rules and add one payment code per order.
-  const selected = quantity === 1 ? base : { ...base, name: `${base.name} · ${quantity}×`, price: base.price * quantity };
+  // A Story tier is one package. Other packages repeat at the service's unit price.
+  // Preserve the ID for upload rules and snapshot the service in the order name.
+  const tutoring = service === tutoringService.id;
+  const selected = {
+    ...base,
+    name: (tutoring ? tutoringService.name + ' · ' : '') + base.name + (quantity > 1 ? ` · ${quantity}×` : ''),
+    price: (base.price + (tutoring ? tutoringService.surcharge : 0)) * quantity,
+  };
   await rate(request, db, 'quote', 20, 200);
   // Never silently replace an amount somebody may already have paid on reload.
   if (Object.hasOwn(input, 'resumeId')) {

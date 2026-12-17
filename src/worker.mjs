@@ -72,7 +72,10 @@ export default {
       if (url.pathname === '/pembayaran/' && !url.searchParams.has('order') && !url.searchParams.has('key') && !url.searchParams.get('package')) {
         const city = (url.searchParams.get('city') || '').trim().toLowerCase().replace(/\s+/g, '-');
         const path = '/area/' + city + '/';
-        if (city && pageDefault(path)) return protect(Response.redirect(url.origin + path + '#paket-kota', 302));
+        if (city && pageDefault(path)) {
+          const service = url.searchParams.get('service') === 'les-privat' ? '?service=les-privat' : '';
+          return protect(Response.redirect(url.origin + path + service + '#paket-kota', 302));
+        }
       }
       return protect(await env.ASSETS.fetch(request));
     }

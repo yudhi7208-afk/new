@@ -1,3 +1,40 @@
+.hero .hero-actions { flex-wrap: wrap; gap: 12px; }
+.hero-actions .pl-tutor-cta, .hero-actions .pl-tutor-cta:hover {
+  color: #092044;
+  background: #ffdc47;
+  box-shadow: 0 8px 18px #9968001c;
+}
+.hero-actions .pl-tutor-cta:hover { background: #ffcf1f; }
+.pl-services {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 14px 0;
+  padding: 4px;
+  background: #edf4fe;
+  border: 1px solid #cee0f4;
+  border-radius: 14px;
+}
+.pl-services [data-posting] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 9px 6px;
+  border-radius: 10px;
+  color: #17365b;
+  font-size: clamp(13px, 3.4vw, 15px);
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  font-weight: 800;
+  text-decoration: none;
+}
+.pl-services a:hover { background: #dceaff; }
+.pl-services a[aria-current] { color: white; background: #075bb8; }
+.pl-services a:focus-visible { outline: 3px solid #e99810; outline-offset: 2px; }
+.city-pricing .pl-services { max-width: 540px; margin-bottom: 22px; }
+#pl-order-wizard .pl-services { clear: both; margin-bottom: 6px; }
 .pl-story-choice {
   padding: 15px;
   border: 1px solid #bed2eb;

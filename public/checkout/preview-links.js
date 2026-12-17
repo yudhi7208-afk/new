@@ -5,7 +5,7 @@
     const url = new URL(value, location.origin);
     if (![location.origin, 'https://posloker.my.id'].includes(url.origin) || !['/pembayaran/', '/pembayaran', '/konfirmasi-pembayaran/'].includes(url.pathname)) return null;
     const target = new URL('/pembayaran/', location.origin);
-    for (const key of ['city', 'package', 'quantity']) if (url.searchParams.has(key)) target.searchParams.set(key, url.searchParams.get(key));
+    for (const key of ['city', 'package', 'quantity', 'service']) if (url.searchParams.has(key)) target.searchParams.set(key, url.searchParams.get(key));
     return target.pathname + target.search;
   }
   document.addEventListener('click', event => {
@@ -17,8 +17,9 @@
   }, true);
   document.addEventListener('DOMContentLoaded', () => {
     if (!window.poslokerData && window.poslokerPayment) window.poslokerData = { pricing: window.poslokerPayment.pricing, paymentUrl: '/pembayaran/' };
-    if (window.poslokerData) window.poslokerData.paymentUrl = '/pembayaran/';
-    if (window.poslokerPayment) { window.poslokerPayment.checkoutUrl = '/pembayaran/'; window.poslokerPayment.confirmationUrl = '/pembayaran/'; }
+    const path = window.poslokerPayment?.service === 'les-privat' ? '/pembayaran/?service=les-privat' : '/pembayaran/';
+    if (window.poslokerData) window.poslokerData.paymentUrl = path;
+    if (window.poslokerPayment) { window.poslokerPayment.checkoutUrl = path; window.poslokerPayment.confirmationUrl = path; }
     for (const anchor of document.querySelectorAll('a[href]')) {
       const target = localCheckout(anchor.getAttribute('href'));
       if (target) anchor.setAttribute('href', target);

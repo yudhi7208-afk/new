@@ -64,6 +64,13 @@
 		const cityCoachClose = calculator.querySelector('[data-city-coach-close]');
 		const formatRupiah = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
 		const pricing = poslokerData.pricing || {};
+		// Both pickers derive each offer from the unmodified city catalogue.
+		poslokerData.packagesFor = function (rule) {
+			const items = pricing[rule] || pricing.default || [];
+			return poslokerData.service === 'les-privat'
+				? items.map(item => ({ ...item, price: item.price + poslokerData.tutoring.surcharge }))
+				: items;
+		};
 		// Package features follow the saved business catalogue.
 		const setCityCoach = function (open, remember) {
 			if (!cityCoach || !cityCoachOpen) return;
@@ -95,7 +102,7 @@
 		const selectedPackages = function () {
 			const selectedCity = city.options[city.selectedIndex];
 			if (!selectedCity || !selectedCity.value) return [];
-			return pricing[selectedCity.dataset.rule] || pricing.default || [];
+			return poslokerData.packagesFor(selectedCity.dataset.rule);
 		};
 
 		const updateOrder = function () {
@@ -107,7 +114,7 @@
 
 			const quantity = Number(selected.dataset.quantity || 1);
 			totalNode.textContent = formatRupiah.format(item.price * quantity).replace(/\s/g, '');
-			if (priceNote) priceNote.textContent = item.name + (quantity > 1 ? ' · ' + quantity + '×' : '');
+			if (priceNote) priceNote.textContent = (poslokerData.service === 'les-privat' ? 'Les Privat · ' : '') + item.name + (quantity > 1 ? ' · ' + quantity + '×' : '');
 			const orderUrl = new URL(poslokerData.paymentUrl, window.location.origin);
 			orderUrl.searchParams.set('city', city.value);
 			orderUrl.searchParams.set('package', item.id);
@@ -170,6 +177,10 @@
 
 		city.addEventListener('posloker:wizard-choice', function (event) {
 			chooseCity(event.detail.option, event.detail.packageId, event.detail.quantity);
+		});
+		city.addEventListener('posloker:service-changed', function () {
+			const selected = packageList.querySelector('input:checked');
+			renderPackages(selected?.value, Number(selected?.dataset.quantity || 1));
 		});
 		city.addEventListener('change', function () {
 			renderPackages();
