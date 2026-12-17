@@ -105,7 +105,7 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   const rewriter = new HTMLRewriter()
     .on('.brand img', brandImage('posloker.svg'))
     .on('.footer-brand img', brandImage('posloker-light.svg'))
-    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=brand-2') })
+    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=mobile-1') })
     .on('link[rel="icon"][sizes="32x32"]', { element: el => el.setAttribute('href', '/assets/brand/icon-32.png') })
     .on('link[rel="icon"][sizes="192x192"]', { element: el => el.setAttribute('href', '/assets/brand/icon-192.png') })
     .on('link[rel="apple-touch-icon"]', { element: el => el.setAttribute('href', '/assets/brand/apple-touch-icon.png') })

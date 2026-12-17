@@ -379,6 +379,23 @@ button, input, select, textarea { font: inherit; }
 .city-package-card ul { min-height: 100px; margin: 0 0 18px; padding: 0; list-style: none; }
 .city-package-card li { position: relative; margin: 6px 0; padding-left: 18px; color: var(--muted); font-size: 10px; }
 .city-package-card li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 900; }
+/* Keep the phone layout independent of webfont downloads and symbol fallback. */
+@media (max-width: 767px) {
+  body.home { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .home :is(.service-card, .package-option__main) li::before {
+    content: "";
+    width: .45em; height: .85em; top: .24em; left: .18em;
+    border: solid var(--green); border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .home .check-list li::before { content: ""; }
+  .home .check-list li::after {
+    content: ""; position: absolute; left: 7px; top: 4px;
+    width: 5px; height: 9px;
+    border: solid #54d78a; border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+}
 .city-package-card .button { min-height: 43px; padding: 9px 12px; font-size: 11px; }
 .benefit-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 40px; }
 .benefit-grid > div { padding: 20px; border: 1px solid var(--line); border-radius: 13px; }
