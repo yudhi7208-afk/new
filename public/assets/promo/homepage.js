@@ -3,6 +3,8 @@
   var dialog = document.getElementById('pl-homepage-promo');
   if (!dialog || typeof dialog.showModal !== 'function') return;
   var stage = dialog.querySelector('.pl-promo-stage');
+  var cta = dialog.querySelector('.pl-promo-cta');
+  var orderLinks = [stage, cta];
   var slides = Array.from(stage.querySelectorAll('img'));
   var image = slides[0];
   var close = dialog.querySelector('.pl-promo-close');
@@ -34,6 +36,13 @@
     active = (active + step + slides.length) % slides.length;
     loadSlide(slides[active]);
     slides[active].hidden = false;
+    // The wizard uses data-order-service; new tabs use the actual href.
+    var tutoring = slides[active].dataset.service === 'les-privat';
+    orderLinks.forEach(function (link) {
+      link.dataset.orderService = tutoring ? 'les-privat' : 'loker';
+      link.href = tutoring ? '/?service=les-privat#pilih-paket' : '/#pilih-paket';
+    });
+    cta.textContent = tutoring ? 'Lihat Paket Promosi Les Privat →' : 'Lihat Paket Kota →';
     status.textContent = (active + 1) + ' / ' + slides.length;
   }
 
@@ -125,7 +134,7 @@
   stage.addEventListener('dragstart', function (event) { event.preventDefault(); });
 
   // Close before the event bubbles to the existing order wizard handler.
-  [stage, dialog.querySelector('.pl-promo-cta')].forEach(function (link) {
+  orderLinks.forEach(function (link) {
     link.addEventListener('click', function (event) {
       if (link === stage && event.detail && Date.now() - lastSwipe < 300) {
         event.preventDefault();

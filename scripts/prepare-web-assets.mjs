@@ -15,9 +15,13 @@ for (const file of await readdir(images + 'cities')) {
       .webp({ quality: 79 }).toFile(output + 'cities/' + slug + '-' + width + '.webp');
   }
 }
-for (const id of ['story-6k', '5k', 'qris', 'guru', 'media-sosial']) {
-  await sharp(dir + 'assets/promo/posloker-promo-' + id + '-1122x1402.png')
-    .resize({ width: 896 }).webp({ quality: 86 }).toFile(output + 'promo-' + id + '.webp');
+for (const id of ['les-privat', 'story-6k', '5k', 'qris', 'guru', 'media-sosial']) {
+  const widths = id === 'les-privat' || id === 'story-6k' ? [640, 720, 896] : [896];
+  for (const width of widths) {
+    const suffix = width === 896 ? '' : '-' + width;
+    await sharp(dir + 'assets/promo/posloker-promo-' + id + '-1122x1402.png')
+      .resize({ width }).webp({ quality: 86 }).toFile(output + 'promo-' + id + suffix + '.webp');
+  }
 }
 await sharp(images + 'logo-posloker.png').resize(320, 320, { fit: 'contain', background: '#ffffff' })
   .png().toFile(output + 'posloker.png');

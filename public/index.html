@@ -22,8 +22,8 @@
   link.rel = 'preload';
   link.as = 'image';
   link.fetchPriority = 'high';
-  link.href = '/assets/web/promo-story-6k.webp';
-  link.imageSrcset = '/assets/web/promo-story-6k-640.webp 640w, /assets/web/promo-story-6k-720.webp 720w, ' + link.href + ' 896w';
+  link.href = '/assets/web/promo-les-privat.webp';
+  link.imageSrcset = '/assets/web/promo-les-privat-640.webp 640w, /assets/web/promo-les-privat-720.webp 720w, ' + link.href + ' 896w';
   link.imageSizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
   document.head.appendChild(link);
 }());
@@ -661,8 +661,9 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
   <h2 id="pl-homepage-promo-title">Promo PosLoker</h2>
   <button class="pl-promo-close" type="button" aria-label="Tutup promosi" autofocus>×</button>
  </div>
- <a href="/#pilih-paket" class="pl-promo-stage" tabindex="-1">
-  <img data-src="/assets/web/promo-story-6k.webp" fetchpriority="high" width="896" height="1120" alt="Pasang lowongan di Instagram Story saja mulai Rp6.000. Satu kali tayang selama 24 jam." draggable="false">
+ <a href="/?service=les-privat#pilih-paket" data-order-service="les-privat" class="pl-promo-stage" tabindex="-1">
+  <img data-src="/assets/web/promo-les-privat.webp" data-service="les-privat" fetchpriority="high" width="896" height="1120" alt="Sekarang bisa promosi jasa les privat. Jangkau lebih banyak pelanggan di PosLoker." draggable="false">
+  <img data-src="/assets/web/promo-story-6k.webp" width="896" height="1120" alt="Pasang lowongan di Instagram Story saja mulai Rp6.000. Satu kali tayang selama 24 jam." draggable="false" hidden>
   <img data-src="/assets/web/promo-5k.webp" width="896" height="1120" alt="Pasang lowongan di Instagram dan Facebook mulai Rp5.000, sesuai kota dan paket." draggable="false" hidden>
   <img data-src="/assets/web/promo-qris.webp" width="896" height="1120" alt="Bayar dengan QRIS lewat mobile banking atau e-wallet, tanpa biaya transfer antarbank." draggable="false" hidden>
   <img data-src="/assets/web/promo-guru.webp" width="896" height="1120" alt="Dapatkan guru terbaik dengan memasang lowongan di media sosial. Pasang sekarang." draggable="false" hidden>
@@ -670,13 +671,13 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
  </a>
  <div class="pl-promo-nav" role="group" aria-label="Navigasi slide promosi">
   <button type="button" class="pl-promo-prev" aria-label="Slide sebelumnya">‹</button>
-  <span class="pl-promo-status" aria-live="polite" aria-atomic="true">1 / 5</span>
+  <span class="pl-promo-status" aria-live="polite" aria-atomic="true">1 / 6</span>
   <button type="button" class="pl-promo-next" aria-label="Slide berikutnya">›</button>
   <button type="button" class="pl-promo-toggle" aria-label="Jeda slide otomatis">Jeda</button>
  </div>
- <a href="/#pilih-paket" class="pl-promo-cta">Lihat Paket Kota →</a>
+ <a href="/?service=les-privat#pilih-paket" data-order-service="les-privat" class="pl-promo-cta">Lihat Paket Promosi Les Privat →</a>
 </dialog>
-<script src="/assets/promo/homepage.js?v=7" defer></script>
+<script src="/assets/promo/homepage.js?v=8" defer></script>
 <!-- /posloker-homepage-promo-v3 -->
 </body>
 </html>

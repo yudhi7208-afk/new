@@ -46,7 +46,7 @@ function checkPromoPreload(html, firstPoster) {
   assert.deepEqual([hint.tag, hint.rel, hint.as, hint.fetchPriority, hint.href], ['link', 'preload', 'image', 'high', firstPoster]);
   assert.ok(hint.imageSizes);
   assert.deepEqual(hint.imageSrcset.split(',').map(item => item.trim().split(/\s+/)[0]),
-    ['/assets/web/promo-story-6k-640.webp', '/assets/web/promo-story-6k-720.webp', firstPoster]);
+    ['/assets/web/promo-les-privat-640.webp', '/assets/web/promo-les-privat-720.webp', firstPoster]);
   assert.equal(hints('20:57').length, 1);
   assert.equal(hints('20:58').length, 0);
   assert.equal(hints('06:59').length, 0);
@@ -81,7 +81,7 @@ try {
     assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
   }
   await setMode('live');
-  const promoSlides = ['story-6k', '5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
+  const promoSlides = ['les-privat', 'story-6k', '5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
   for (const page of PAGE_DEFAULTS) {
     const response = await fetch(primary, page.path);
     assert.equal(response.status, 200, 'Every primary public page is available.');
@@ -116,8 +116,13 @@ try {
       const posters = [...html.matchAll(/<img\b[^>]*data-src="(\/assets\/web\/promo-[^"]+)"[^>]*>/g)];
       assert.deepEqual(posters.map(match => match[1]), promoSlides);
       assert.deepEqual(posters.filter(match => !/\shidden\b/.test(match[0])).map(match => match[1]), [promoSlides[0]]);
-      assert.match(posters[0][0], /alt="[^"]*Instagram Story[^"]*Rp6\.000[^"]*24 jam/);
+      assert.match(posters[0][0], /alt="[^"]*promosi jasa les privat/i);
+      assert.match(posters[0][0], /data-service="les-privat"/);
+      assert.match(posters[1][0], /alt="[^"]*Instagram Story[^"]*Rp6\.000[^"]*24 jam/);
       assert.match(posters[0][0], /fetchpriority="high"/);
+      assert.ok(posters.slice(1).every(([tag]) => !tag.includes('fetchpriority="high"')));
+      const promo = html.match(/<dialog id="pl-homepage-promo"[^>]*>(.*?)<\/dialog>/s)[1];
+      assert.equal((promo.match(/href="\/\?service=les-privat#pilih-paket" data-order-service="les-privat"/g) || []).length, 2);
       assert.ok(posters.every(([tag]) => !/\s(?:src|srcset)=/.test(tag)), 'Do not force posters on ineligible views.');
       assert.ok(html.includes('>1 / ' + promoSlides.length + '</span>'));
     }
@@ -174,7 +179,7 @@ try {
   const css = await (await fetch(primary, '/wp-content/themes/posloker-premium/assets/css/main.css')).text();
   const fonts = [...css.matchAll(/url\(['"]?(\/assets\/fonts\/[^)'"]+\.woff2)/g)].map(match => match[1]);
   assert.ok(fonts.length, 'Theme must reference the compressed local fonts.');
-  for (const path of fonts.concat(['hero-480', 'hero-800', 'logo-posloker', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
+  for (const path of fonts.concat(['hero-480', 'hero-800', 'logo-posloker', 'promo-les-privat-640', 'promo-les-privat-720', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
     const response = await fetch(primary, path);
     assert.equal(response.status, 200, path);
     const bytes = Buffer.from(await response.arrayBuffer());
