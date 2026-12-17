@@ -19,6 +19,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({
   assets: { directory: fileURLToPath(new URL('../public/', import.meta.url)), binding: 'ASSETS', run_worker_first: true, routerConfig: { has_user_worker: true } },
 }));
 const primary = 'https://posloker.my.id', preview = 'https://new.yudhi7208.workers.dev';
+const brand = '/assets/brand/';
+const brandIcon = primary + brand + 'icon-512.png';
+const icons = ['icon-32.png', 'icon-192.png', 'apple-touch-icon.png'];
 const catalog = { cities: PAGE_DEFAULTS.filter(page => page.path.startsWith('/area/') && page.path !== '/area/').map(page => ({ name: page.label, pricingKey: 'default' })), pricing: { default: [{ id: 'contoh', name: 'Paket Contoh', price: 10000, features: ['Contoh sintetis'] }] } };
 const payout = { bankName: 'BANK SINTETIS', bankAccount: 'TEST-ONLY', bankHolder: 'Contoh Sintetis', whatsapp: '6280000000000', maxUploadMb: 1 };
 const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
@@ -96,6 +99,20 @@ try {
     assert.ok(!html.includes('/assets/preview.css'), page.path);
     assert.ok(!html.includes("item.id !== 'komplit-plus'"), 'The package popup must not hide an offered Plus package.');
     assert.equal((html.match(/property="og:image"/g) || []).length, 1, page.path);
+    const head = html.split('</head>')[0];
+    const links = head.match(/<link\b[^>]*>/g) || [];
+    for (const file of icons) {
+      const rel = file === 'apple-touch-icon.png' ? 'apple-touch-icon' : 'icon';
+      assert.ok(links.some(tag =>
+        tag.includes('rel="' + rel + '"') && tag.includes('href="' + brand + file + '"')), page.path + ' ' + file);
+    }
+    assert.doesNotMatch(head, /cropped-favicon/, page.path);
+    assert.match(html.match(/<header\b.*?<\/header>/s)?.[0] || '', /<img\b[^>]*\ssrc="\/assets\/brand\/posloker\.svg"/, page.path);
+    assert.match(html.match(/<footer\b.*?<\/footer>/s)?.[0] || '', /<img\b[^>]*\ssrc="\/assets\/brand\/posloker-light\.svg"/, page.path);
+    if (page.path === '/' || page.path === '/area/') {
+      assert.ok(head.includes('property="og:image" content="' + brandIcon + '"'), page.path);
+      assert.ok(head.includes('name="twitter:image" content="' + brandIcon + '"'), page.path);
+    }
     assert.ok(html.includes('href="/privasi/"'));
     if (page.path !== '/area/') {
       assert.ok(html.includes('href="/assets/story-picker.css?v=services-1"'), page.path);
@@ -129,7 +146,9 @@ try {
     assert.doesNotMatch(html, /<img [^>]*city-placeholder|--location-image:url\('[^']*\/cities\/[^']*\.(?:jpg|png)'/);
     for (const ld of html.matchAll(/<script type="application\/ld\+json">(.+?)<\/script>/gs)) {
       for (const item of JSON.parse(ld[1])['@graph'] || []) {
-        if (item['@type'] === 'Organization') assert.equal(item.logo.url, primary + '/assets/web/posloker.png');
+        if (item['@type'] === 'Organization') {
+          assert.deepEqual([item.logo.url, item.logo.width, item.logo.height], [brandIcon, 512, 512], page.path);
+        }
       }
     }
     if (page.path.startsWith('/area/') && page.path !== '/area/') {
@@ -179,14 +198,21 @@ try {
   const css = await (await fetch(primary, '/wp-content/themes/posloker-premium/assets/css/main.css')).text();
   const fonts = [...css.matchAll(/url\(['"]?(\/assets\/fonts\/[^)'"]+\.woff2)/g)].map(match => match[1]);
   assert.ok(fonts.length, 'Theme must reference the compressed local fonts.');
-  for (const path of fonts.concat(['hero-480', 'hero-800', 'logo-posloker', 'promo-les-privat-640', 'promo-les-privat-720', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
+  for (const path of fonts.concat(['hero-480', 'hero-800', 'promo-les-privat-640', 'promo-les-privat-720', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
     const response = await fetch(primary, path);
     assert.equal(response.status, 200, path);
     const bytes = Buffer.from(await response.arrayBuffer());
     if (path.endsWith('.woff2')) assert.equal(bytes.toString('ascii', 0, 4), 'wOF2', path);
     else assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', path);
   }
-  for (const path of ['/privasi/', '/assets/web/posloker.png', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
+  const brandPaths = [...icons, 'posloker.svg', 'posloker-light.svg', 'icon-512.png'].map(file => brand + file);
+  for (const path of [...brandPaths, '/favicon.ico']) {
+    const response = await fetch(primary, path, { method: 'HEAD' });
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get('Content-Type') || '', /^image\//, path);
+    assert.equal(await response.text(), '', path);
+  }
+  for (const path of ['/privasi/', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
     assert.equal((await fetch(primary, path)).status, 200, path);
   }
   assert.match(robotsText, /^User-agent: \*\nAllow: \/\n/);

@@ -39,7 +39,13 @@ export function packageCards(city, packages, isTutoring = false) {
     item.features.map(feature => '<li>' + escape(feature) + '</li>').join('') + '</ul>' +
     '<a class="button button--full" href="/pembayaran/?' + escape(new URLSearchParams({ city, package: item.id, ...(isTutoring ? { service: tutoring.id } : {}) }).toString()) + '">Order Sekarang →</a></article>').join('');
 }
-const logo = PRIMARY_ORIGIN + '/assets/web/posloker.png';
+const logo = PRIMARY_ORIGIN + '/assets/brand/icon-512.png';
+const brandImage = file => ({ element(el) {
+  el.setAttribute('src', '/assets/brand/' + file);
+  el.setAttribute('width', '252');
+  el.setAttribute('height', '48');
+  el.setAttribute('alt', 'PosLoker.my.id');
+} });
 const hero = '/wp-content/uploads/2026/10/posloker-hero-rekrutmen-web.webp';
 const cityImage = /\/images\/cities\/([a-z-]+)\.(?:jpg|png)$/;
 
@@ -60,7 +66,7 @@ export function publicStructuredData(page, content, settings, packages = publicP
     if (!value || typeof value !== 'object') return;
     if (value['@type'] === 'Organization') {
       value.telephone = '+' + settings.payout.whatsapp;
-      value.logo = { '@type': 'ImageObject', url: logo, width: 320, height: 320 };
+      value.logo = { '@type': 'ImageObject', url: logo, width: 512, height: 512 };
     }
     if (value['@type'] === 'Service') {
       value.name = content.heading; value.description = content.description;
@@ -92,6 +98,13 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   }
   let socialImage = false;
   const rewriter = new HTMLRewriter()
+    .on('.brand img', brandImage('posloker.svg'))
+    .on('.footer-brand img', brandImage('posloker-light.svg'))
+    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=brand-1') })
+    .on('link[rel="icon"][sizes="32x32"]', { element: el => el.setAttribute('href', '/assets/brand/icon-32.png') })
+    .on('link[rel="icon"][sizes="192x192"]', { element: el => el.setAttribute('href', '/assets/brand/icon-192.png') })
+    .on('link[rel="apple-touch-icon"]', { element: el => el.setAttribute('href', '/assets/brand/apple-touch-icon.png') })
+    .on('meta[name="msapplication-TileImage"]', { element: el => el.setAttribute('content', logo) })
     .on('meta[property="og:image"]', { element() { socialImage = true; } })
     .on('head', { element(el) {
       // Verify the primary homepage only, never a preview or workers.dev host.
@@ -118,9 +131,6 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
         el.setAttribute('src', next);
         el.setAttribute('width', '560');
         el.setAttribute('height', '350');
-      } else if (src.endsWith('/logo-posloker.png')) {
-        el.setAttribute('width', '178');
-        el.setAttribute('height', '70');
       }
     } })
     .on('.location-hero', { element(el) {

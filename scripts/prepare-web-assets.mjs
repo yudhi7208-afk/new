@@ -2,6 +2,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import './build-brand.mjs';
 
 const dir = fileURLToPath(new URL('../public/', import.meta.url));
 const images = dir + 'wp-content/themes/posloker-premium/assets/images/';
@@ -23,5 +24,3 @@ for (const id of ['les-privat', 'story-6k', '5k', 'qris', 'guru', 'media-sosial'
       .resize({ width }).webp({ quality: 86 }).toFile(output + 'promo-' + id + suffix + '.webp');
   }
 }
-await sharp(images + 'logo-posloker.png').resize(320, 320, { fit: 'contain', background: '#ffffff' })
-  .png().toFile(output + 'posloker.png');
