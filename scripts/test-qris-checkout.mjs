@@ -9,7 +9,7 @@ const qrPath = '/checkout/qris-nusa-digital-20261124.jpg';
 const quote = { id: 'quote_'+'a'.repeat(32), city: 'Medan', packageId: 'komplit', packageName: 'Paket Komplit', baseAmount: 35000, uniqueCode: 7, amount: 35007, expiresAt: Date.now() + 90000 };
 const wait = () => new Promise(resolve => setImmediate(resolve));
 
-async function load({ preview = false, baseAmount = 35000, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit', query = '', wrongQuote = null, receipt = null } = {}) {
+async function load({ preview = false, baseAmount = 35000, discountPercent = 0, canSubmit = true, expire = false, selected = true, storage = new Map(), requests = [], packageId = 'komplit', query = '', wrongQuote = null, receipt = null } = {}) {
   const catalog = withStoryPackages({cities:[{name:'Medan',pricingKey:'medan'}],pricing:{medan:[
     {id:'komplit',name:'Paket Komplit',price:baseAmount},
     {id:'komplit-plus',name:'Komplit PLUS',price:50000},
@@ -53,7 +53,8 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
       const count = input.quantity ?? 1, subtotal = count * (item.price + (tutoring ? 2500 : 0));
       const uniqueCode = subtotal ? quote.uniqueCode : 0;
       const packageName = (tutoring ? 'Promosi Les Privat · ' : '') + (count === 1 ? item.name : item.name + ' · ' + count + '×');
-      return Response.json({ preview, quote:{ ...quote,packageId,packageName,baseAmount:subtotal,uniqueCode,amount:subtotal+uniqueCode,expiresAt:expire?Date.now()-10000:quote.expiresAt,...wrongQuote } });
+      const discountAmount = Math.round(subtotal * discountPercent / 100);
+      return Response.json({ preview, quote:{ ...quote,packageId,packageName,originalAmount:subtotal,discountPercent,discountAmount,baseAmount:subtotal-discountAmount,uniqueCode,amount:subtotal-discountAmount+uniqueCode,expiresAt:expire?Date.now()-10000:quote.expiresAt,...wrongQuote } });
     },
   });
   await wait();
@@ -64,6 +65,28 @@ async function load({ preview = false, baseAmount = 35000, canSubmit = true, exp
 
 const storage = new Map(), requests = [];
 const paid = await load({ storage, requests });
+assert.equal(paid.$('dailySaving').hidden, true);
+assert.equal(paid.$('summaryDiscountRow').hidden, true);
+for (const [packageId, query, price, rate] of [['ig-story','',17500,5], ['story-7x','',40000,2], ['komplit-plus','&service=les-privat&quantity=3',157500,3]]) {
+  const sale = await load({packageId, query, discountPercent:rate});
+  const amount = price - Math.round(price * rate / 100) + 7;
+  for (const id of ['summaryAmount','qrisAmount','paymentReminderAmount']) {
+    assert.equal(Number(sale.$(id).textContent.replace(/\D/g,'')), amount);
+  }
+  assert.equal(sale.$('summaryDiscountRow').hidden,false);
+  assert.equal(sale.$('summaryDiscountLabel').textContent, 'Diskon '+rate+'%');
+  assert.match(sale.$('paymentReminderSaving').textContent, /Hemat/);
+  assert.equal(sale.$('dailySaving').hidden,false);
+  await sale.$('copyQrisAmountButton').handlers.click();
+  assert.equal(sale.written.at(-1), String(amount));
+  sale.expireQuote();
+  assert.equal(sale.$('dailySaving').hidden,true);
+  assert.equal(sale.$('paymentReminderSaving').hidden,true);
+}
+for (const wrongQuote of [{discountAmount:0}, {discountPercent:6}, {originalAmount:1}, {baseAmount:35000,amount:35007}]) {
+  const invalid = await load({discountPercent:3,wrongQuote});
+  assert.equal(invalid.$('qrisCard').hidden,true);
+}
 assert.equal(paid.$('storySchedule').hidden, true);
 const story = await load({ packageId: 'story-7x', baseAmount: 40000 });
 assert.equal(story.$('storySchedule').hidden, false);

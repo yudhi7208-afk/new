@@ -6,6 +6,9 @@ export const WWW_HOST = 'www.posloker.my.id';
 
 export async function siteMode(env) {
   const row = await env.CUSTOMER_DB.prepare("SELECT value_json FROM commerce_settings WHERE key='mode'").first();
+  return parseMode(row);
+}
+export function parseMode(row) {
   const mode = row ? JSON.parse(row.value_json) : 'preview';
   if (!['preview', 'live'].includes(mode)) throw new Error('Invalid site mode.');
   return mode;

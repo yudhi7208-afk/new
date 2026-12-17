@@ -79,7 +79,7 @@
     const item = selectedPackage();
     message('storySchedule', item?.id.startsWith('story-') ? item.features.join(' ') : '');
     const quantity = state.selection?.quantity;
-    message('quantityBreakdown', quantity > 1 ? postingSchedule(quantity) + ' Subtotal sebelum kode unik: ' + quantity + ' × ' + money(item.price) + ' = ' + money(quantity * item.price) : '');
+    message('quantityBreakdown', quantity > 1 ? postingSchedule(quantity) + ' Harga normal: ' + quantity + ' × ' + money(item.price) + ' = ' + money(quantity * item.price) : '');
     text('summaryCity', selectedCity()?.name); text('summaryPackage', selectedPackage()?.name);
     updateButtons();
   }
@@ -115,6 +115,16 @@
     const paid = Boolean(current && quote.baseAmount > 0);
     const showSection = state.canSubmit && paid && state.step === 1 && !state.submitting && !state.uncertain && !$('checkoutLayout').hidden;
     const showReminder = !state.preview && showSection;
+    const discounted = current && quote.discountAmount > 0;
+    const saving = discounted ? 'Diskon ' + quote.discountPercent + '% · Hemat ' + money(quote.discountAmount) : '';
+    message('paymentReminderSaving', showReminder ? saving : '');
+    message('dailySaving', showSection && discounted
+      ? saving + '. Harga normal ' + money(quote.originalAmount) + ' menjadi ' + money(quote.baseAmount) + ' sebelum kode unik.' : '');
+    $('summaryOriginalRow').hidden = $('summaryDiscountRow').hidden = !discounted;
+    text('summaryBaseLabel', discounted ? 'Setelah diskon' : 'Harga paket');
+    text('summaryOriginal', discounted ? money(quote.originalAmount) : '');
+    text('summaryDiscountLabel', discounted ? 'Diskon ' + quote.discountPercent + '%' : '');
+    text('summaryDiscount', discounted ? '−' + money(quote.discountAmount) : '');
     $('qrisSection').hidden = !showSection;
     $('qrisWarning').hidden = !state.preview;
     $('qrisCard').hidden = !showReminder;
@@ -237,7 +247,9 @@
   function renderQuote() {
     const quote = state.quote;
     for (const [id, key] of [['summaryCity', 'city'], ['summaryPackage', 'packageName']]) text(id, quote[key]);
-    text('summaryBase', money(quote.baseAmount)); text('summaryCode', quote.baseAmount === 0 ? 'Tidak ada · gratis' : String(quote.uniqueCode).padStart(2, '0')); text('summaryAmount', money(quote.amount));
+    text('summaryBase', money(quote.baseAmount));
+    text('summaryCode', quote.baseAmount === 0 ? 'Tidak ada · gratis' : quote.discountAmount ? '+' + money(quote.uniqueCode) : String(quote.uniqueCode).padStart(2, '0'));
+    text('summaryAmount', money(quote.amount));
     $('freeSection').hidden = quote.baseAmount !== 0;
     configureUploads(); updateExpiry(); clearInterval(quoteTimer); quoteTimer = setInterval(updateExpiry, 1000);
   }
@@ -269,7 +281,11 @@
       if (ticket !== state.quoteTicket) return;
       const quote = result.quote;
       if (result.preview !== state.preview || !quote || quote.city !== city.name || quote.packageId !== item.id || !quote.id || !expiry(quote.expiresAt) || ![quote.baseAmount, quote.uniqueCode, quote.amount].every(Number.isSafeInteger)) throw new Error('Penawaran dari server belum dapat digunakan. Muat ulang halaman.');
-      if (quote.packageName !== item.name || quote.baseAmount !== item.price * state.selection.quantity ||
+      const gross = item.price * state.selection.quantity;
+      if (quote.packageName !== item.name || quote.originalAmount !== gross ||
+          !Number.isInteger(quote.discountPercent) || quote.discountPercent < 0 || quote.discountPercent > 5 ||
+          quote.discountAmount !== Math.round(gross * quote.discountPercent / 100) ||
+          quote.baseAmount !== gross - quote.discountAmount ||
           quote.amount !== quote.baseAmount + quote.uniqueCode || (quote.baseAmount === 0 ? quote.uniqueCode !== 0 : quote.uniqueCode < 1 || quote.uniqueCode > 99)) {
         throw new Error('Jumlah atau harga paket berubah. Perbarui penawaran sebelum membayar.');
       }

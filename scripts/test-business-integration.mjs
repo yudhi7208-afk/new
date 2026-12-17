@@ -181,8 +181,16 @@ async function run() {
   const checkoutSession = await json('/api/checkout/session');
   assert.ok(checkoutSession.preview === true && checkoutSession.canSubmit === true, 'The local checkout must remain an owner-only preview.');
   const quote = await json('/api/checkout/quote', { method: 'POST', csrf: checkoutSession.csrfToken, body: { city: city.name, packageId: selectedPackage.id } });
-  assert.ok(quote.preview === true && quote.quote.baseAmount === 12345 && quote.quote.packageName === selectedPackage.name && quote.quote.amount > 12345 && quote.quote.amount <= 12444,
+  // This separate local Worker uses its own clock. The fixed-clock checkout
+  // suite covers the campaign dates; here the edited price must flow through.
+  const { originalAmount, discountPercent, discountAmount, baseAmount, uniqueCode, amount } = quote.quote;
+  assert.ok(quote.preview === true && originalAmount === 12345 && quote.quote.packageName === selectedPackage.name,
     'An actual Worker checkout quote must use the edited authoritative price.');
+  assert.ok(Number.isInteger(discountPercent) && discountPercent >= 0 && discountPercent <= 5);
+  assert.equal(discountAmount, Math.round(originalAmount * discountPercent / 100));
+  assert.equal(baseAmount, originalAmount - discountAmount);
+  assert.ok(Number.isInteger(uniqueCode) && uniqueCode >= 1 && uniqueCode <= 99);
+  assert.equal(amount, baseAmount + uniqueCode);
 
   phase = 'business revision conflict';
   const revisionA = businessBody(changed, 'Uji perubahan bersamaan satu'), revisionB = businessBody(changed, 'Uji perubahan bersamaan dua');

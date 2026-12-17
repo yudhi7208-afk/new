@@ -1,7 +1,8 @@
 import { PAGE_DEFAULTS, DATA_DEFAULTS, PAYMENT_DEFAULTS, SITE_DEFAULTS } from './public-content-defaults.mjs';
-import { readBusinessSettings } from './admin-business.mjs';
-import { PRIMARY_ORIGIN, siteMode, canIndex } from './site-policy.mjs';
+import { readPublicPage } from './admin-business.mjs';
+import { PRIMARY_ORIGIN, parseMode, canIndex } from './site-policy.mjs';
 import { tutoring, serviceNavigation } from './posting-services.mjs';
+import { campaignActive, promoEnd } from './daily-discount.mjs';
 
 const visitorLinks = '<div class="container pl-visitor"><a href="/privasi/">Kebijakan Privasi</a><a href="/privasi/#penafian">Penafian</a><a href="/privasi/#kuki">Pengaturan Kuki</a></div>';
 const pages = new Map(PAGE_DEFAULTS.map(page => [page.path, page]));
@@ -80,12 +81,16 @@ export function publicStructuredData(page, content, settings, packages = publicP
 export function rewritePublicHtml(asset, page, content, settings, { index = false, live = false, isTutoring = false } = {}) {
   const site = { ...SITE_DEFAULTS, ...settings.site };
   const isCity = page.path.startsWith('/area/') && page.path !== '/area/';
+  const daily = campaignActive();
+  const promoNote = daily ? '<p class="pl-daily-note" data-until="' + promoEnd + '"><strong>Diskon kejutan setiap hari!</strong> Harga yang tertera belum termasuk potongan otomatis saat checkout. Berlaku hingga 31 Desember 2026.</p>' : '';
   const service = isTutoring ? tutoring.id : 'loker';
   const paymentUrl = isTutoring ? '/pembayaran/?service=' + tutoring.id : '/pembayaran/';
   // The home picker can switch in place. Keep its base rates immutable, just
   // like the checkout catalog. City cards also work without JavaScript.
   const data = { ...DATA_DEFAULTS, pricing: settings.catalog.pricing, whatsapp: settings.payout.whatsapp, paymentUrl, service, tutoring };
-  const payment = { ...PAYMENT_DEFAULTS, pricing: paymentPricing(settings.catalog), currentCity: isCity ? page.label : '', checkoutUrl: paymentUrl, confirmationUrl: paymentUrl, service, autoWhatsapp: false };
+  // The home selector already reads the group rates in poslokerData and builds
+  // its own links. Don't duplicate all 49 city tariffs and a second link handler.
+  const payment = { ...PAYMENT_DEFAULTS, pricing: page.path === '/' ? {} : paymentPricing(settings.catalog), currentCity: isCity ? page.label : '', checkoutUrl: paymentUrl, confirmationUrl: paymentUrl, service, autoWhatsapp: false };
   const basePackages = isCity ? publicPackages(settings.catalog, page.label) : [];
   const packages = isTutoring ? basePackages.map(item => ({ ...item, price: item.price + tutoring.surcharge })) : basePackages;
   const start = packages.length ? currency.format(Math.min(...packages.map(item => item.price))).replace(/\s/g, '') : '';
@@ -100,7 +105,7 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   const rewriter = new HTMLRewriter()
     .on('.brand img', brandImage('posloker.svg'))
     .on('.footer-brand img', brandImage('posloker-light.svg'))
-    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=brand-1') })
+    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=brand-2') })
     .on('link[rel="icon"][sizes="32x32"]', { element: el => el.setAttribute('href', '/assets/brand/icon-32.png') })
     .on('link[rel="icon"][sizes="192x192"]', { element: el => el.setAttribute('href', '/assets/brand/icon-192.png') })
     .on('link[rel="apple-touch-icon"]', { element: el => el.setAttribute('href', '/assets/brand/apple-touch-icon.png') })
@@ -115,14 +120,15 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
         if (!socialImage) end.before('<meta property="og:image" content="' + logo + '"><meta property="og:image:alt" content="PosLoker"><meta name="twitter:image" content="' + logo + '">', { html: true });
       });
       el.append('<link rel="stylesheet" href="/assets/visitor.css"><script defer src="/assets/preferences.js"></script>', { html: true });
-      if (isCity || page.path === '/') el.append('<link rel="stylesheet" href="/assets/story-picker.css?v=services-1">', { html: true });
+      if (isCity || page.path === '/') el.append('<link rel="stylesheet" href="/assets/story-picker.css?v=daily-1">', { html: true });
     } })
     .on('script[src="/checkout/preview-links.js"],script#posloker-payment-js', { element(el) {
       const src = el.getAttribute('src');
       if (src && !src.includes('?')) el.setAttribute('src', src + '?v=services-1');
     } })
     .on('script#posloker-main-js', { element(el) {
-      if (isCity || page.path === '/') el.before('<script src="/assets/story-picker.js?v=package-schedule"></script>', { html: true });
+      if (isCity || page.path === '/') el.before('<script defer src="/assets/story-picker.js?v=daily-1"></script>', { html: true });
+      el.setAttribute('defer', '');
     } })
     .on('img', { element(el) {
       const src = el.getAttribute('src') || '';
@@ -167,7 +173,22 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   if (content.heading !== page.heading) rewriter.on(page.selectors.heading, { element: el => el.setInnerContent(content.heading) });
   if (content.intro !== page.intro) rewriter.on(page.selectors.intro, { element: el => el.setInnerContent(content.intro) });
   if (page.path === '/') {
-    rewriter.on('.calculator-top', { element: el => el.after(serviceNavigation('/', isTutoring), { html: true }) });
+    rewriter.on('script#posloker-payment-js', { element: el => el.remove() });
+    rewriter.on('.calculator-top', { element: el => el.after(serviceNavigation('/', isTutoring) + promoNote, { html: true }) });
+    if (daily) {
+      rewriter.on('script#pl-promo-early', { element: el => el.setAttribute('data-daily-until', String(promoEnd)) })
+        .on('.pl-promo-stage,.pl-promo-cta', { element(el) {
+          el.setAttribute('href', '/?pilih-layanan#pilih-paket');
+          el.removeAttribute('data-order-service');
+        } })
+        .on('.pl-promo-cta', { element: el => el.setInnerContent('Lihat Paket Kota →') })
+        .on('.pl-promo-status', { element: el => el.setInnerContent('1 / 7') })
+        .on('.pl-promo-stage img[data-service="les-privat"]', { element(el) {
+          el.before('<img data-src="/assets/web/promo-diskon-harian.webp" data-daily-promo fetchpriority="high" width="896" height="1120" alt="Kejutan diskon setiap hari untuk semua kota dan paket. Order di PosLoker hingga 31 Desember 2026." draggable="false">', { html: true });
+          el.setAttribute('hidden', '');
+          el.removeAttribute('fetchpriority');
+        } });
+    }
   }
   if (isTutoring) {
     rewriter.on('a[href^="/area/"]', { element(el) {
@@ -188,7 +209,7 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
         element: el => el.setAttribute('href', '#paket-kota')
       })
       .on('.city-package-grid', { element(el) {
-        el.before(serviceNavigation(page.path, isTutoring), { html: true });
+        el.before(serviceNavigation(page.path, isTutoring) + promoNote, { html: true });
         el.setInnerContent(packageCards(page.label, packages, isTutoring), { html: true });
       } });
     if (isTutoring) {
@@ -209,12 +230,11 @@ export async function handlePublicSite(request, env, url) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Metode tidak diizinkan.', { status: 405, headers: { Allow: 'GET, HEAD' } });
   const assetHeaders = new Headers(request.headers);
   assetHeaders.delete('If-None-Match'); assetHeaders.delete('If-Modified-Since');
-  const asset = await env.ASSETS.fetch(new Request(request.url, { method: 'GET', headers: assetHeaders }));
-  if (asset.status !== 200 || !asset.headers.get('content-type')?.includes('text/html')) return asset;
   try {
-    const mode = await siteMode(env), index = canIndex(url, mode);
-    const settings = await readBusinessSettings(env.CUSTOMER_DB);
-    const saved = await env.CUSTOMER_DB.prepare('SELECT data_json FROM page_content WHERE path=?').bind(page.path).first();
+    const asset = await env.ASSETS.fetch(new Request(request.url, { method: 'GET', headers: assetHeaders }));
+    if (asset.status !== 200 || !asset.headers.get('content-type')?.includes('text/html')) return asset;
+    const { settings, modeRow, saved } = await readPublicPage(env.CUSTOMER_DB, page.path);
+    const mode = parseMode(modeRow), index = canIndex(url, mode);
     const content = effectivePublicContent(page, saved ? JSON.parse(saved.data_json) : {});
     const isTutoring = url.searchParams.get('service') === tutoring.id;
     const response = rewritePublicHtml(asset, page, content, settings, { index, live: mode === 'live', isTutoring });

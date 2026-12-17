@@ -7,14 +7,16 @@ import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { PAGE_DEFAULTS } from '../src/public-content-defaults.mjs';
+import { promoStart, promoEnd } from '../src/daily-discount.mjs';
 
 // A fresh, fully local Workers runtime with synthetic D1 settings only. No
 // command arguments, credentials, remote bindings, DNS or existing databases.
 assert.equal(process.argv.length, 2, 'This isolated test accepts no target or database arguments.');
 const root = fileURLToPath(new URL('../', import.meta.url));
-const bundled = await build({ absWorkingDir: root, entryPoints: ['src/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent' });
-const mf = new Miniflare(convertV4MiniflareOptions({
-  modules: true, script: bundled.outputFiles[0].text, compatibilityDate: '2026-10-30',
+const bundled = await build({ absWorkingDir: root, entryPoints: ['src/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent', define: { 'Date.now': 'syntheticTestTime' } });
+// Only this isolated test bundle has a controllable clock; there is no production override.
+const runtime = at => new Miniflare(convertV4MiniflareOptions({
+  modules: true, script: 'const syntheticTestTime = () => ' + at + ';\n' + bundled.outputFiles[0].text, compatibilityDate: '2026-10-30',
   d1Databases: ['CUSTOMER_DB'], r2Buckets: ['CUSTOMER_FILES'],
   assets: { directory: fileURLToPath(new URL('../public/', import.meta.url)), binding: 'ASSETS', run_worker_first: true, routerConfig: { has_user_worker: true } },
 }));
@@ -24,22 +26,23 @@ const brandIcon = primary + brand + 'icon-512.png';
 const icons = ['icon-32.png', 'icon-192.png', 'apple-touch-icon.png'];
 const catalog = { cities: PAGE_DEFAULTS.filter(page => page.path.startsWith('/area/') && page.path !== '/area/').map(page => ({ name: page.label, pricingKey: 'default' })), pricing: { default: [{ id: 'contoh', name: 'Paket Contoh', price: 10000, features: ['Contoh sintetis'] }] } };
 const payout = { bankName: 'BANK SINTETIS', bankAccount: 'TEST-ONLY', bankHolder: 'Contoh Sintetis', whatsapp: '6280000000000', maxUploadMb: 1 };
-const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
 const checkNoIndex = response => assert.match(response.headers.get('X-Robots-Tag') || '', /noindex/);
 
 // Exercise the actual inline hint emitted by the Worker, without loading an image.
-function checkPromoPreload(html, firstPoster) {
+function checkPromoPreload(html, firstPoster, daily = false) {
   const early = html.match(/<script\b[^>]*id="pl-promo-early"[^>]*>(.*?)<\/script>/s);
   assert.ok(early && early.index < html.search(/rel=['"]stylesheet['"]/), 'Discover the first poster before CSS.');
   const script = new Script(early[1]);
+  const dailyUntil = early[0].match(/\bdata-daily-until="(\d+)"/)?.[1];
+  assert.equal(dailyUntil, daily ? String(promoEnd) : undefined);
   function hints(time, url = '/', session = {}, local = {}) {
     const links = [];
     class HTMLDialogElement { showModal() {} }
     script.runInNewContext({
       window: { HTMLDialogElement }, HTMLDialogElement, location: new URL(url, primary), URLSearchParams,
-      Date: { now: () => Date.parse('2026-12-16T' + time + ':00+07:00') },
+      Date: { now: () => Date.parse((daily ? '2026-12-20T' : '2027-01-01T') + time + ':00+07:00') },
       sessionStorage: { getItem: key => session[key] ?? null }, localStorage: { getItem: key => local[key] ?? null },
-      document: { createElement: tag => ({ tag }), head: { appendChild: link => links.push(link) } },
+      document: { currentScript: { dataset: { dailyUntil } }, createElement: tag => ({ tag }), head: { appendChild: link => links.push(link) } },
     });
     return links;
   }
@@ -49,7 +52,7 @@ function checkPromoPreload(html, firstPoster) {
   assert.deepEqual([hint.tag, hint.rel, hint.as, hint.fetchPriority, hint.href], ['link', 'preload', 'image', 'high', firstPoster]);
   assert.ok(hint.imageSizes);
   assert.deepEqual(hint.imageSrcset.split(',').map(item => item.trim().split(/\s+/)[0]),
-    ['/assets/web/promo-les-privat-640.webp', '/assets/web/promo-les-privat-720.webp', firstPoster]);
+    [firstPoster.replace('.webp', '-640.webp'), firstPoster.replace('.webp', '-720.webp'), firstPoster]);
   assert.equal(hints('20:57').length, 1);
   assert.equal(hints('20:58').length, 0);
   assert.equal(hints('06:59').length, 0);
@@ -59,7 +62,7 @@ function checkPromoPreload(html, firstPoster) {
   assert.equal(hints('12:00', '/', {}, { 'pl-preferences-v1': 'allow', 'pl-promo-until': '2000000000000' }).length, 0);
 }
 
-try {
+async function seed(mf) {
   const db = await mf.getD1Database('CUSTOMER_DB');
   for (const name of ['0001_customer_data.sql', '0002_order_files.sql', '0003_admin.sql', '0004_order_admin.sql', '0005_checkout.sql', '0006_business_admin.sql', '0007_order_archive.sql', '0008_receipt_access.sql']) {
     const sql = (await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8')).replace(/^--.*$/gm, '');
@@ -70,7 +73,42 @@ try {
     db.prepare('INSERT INTO commerce_settings VALUES(?,?)').bind('catalog_json', JSON.stringify(catalog)),
     db.prepare('INSERT INTO commerce_settings VALUES(?,?)').bind('payout_json', JSON.stringify(payout)),
   ]);
-  const setMode = mode => db.prepare("UPDATE commerce_settings SET value_json=? WHERE key='mode'").bind(JSON.stringify(mode)).run();
+  return mode => db.prepare("UPDATE commerce_settings SET value_json=? WHERE key='mode'").bind(JSON.stringify(mode)).run();
+}
+
+const promoSlides = ['les-privat', 'story-6k', '5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
+const dailySlide = '/assets/web/promo-diskon-harian.webp';
+for (const [at, active] of [[promoStart - 1, false], [promoStart, true], [promoEnd - 1, true]]) {
+  const fixture = runtime(at);
+  try {
+    const mode = await seed(fixture);
+    await mode('live');
+    const response = await fixture.dispatchFetch(primary + '/');
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    checkPromoPreload(html, active ? dailySlide : promoSlides[0], active);
+    const promo = html.match(/<dialog id="pl-homepage-promo"[^>]*>(.*?)<\/dialog>/s)[1];
+    const posters = [...promo.matchAll(/<img\b[^>]*data-src="([^"]+)"[^>]*>/g)];
+    assert.deepEqual(posters.map(([, path]) => path), active ? [dailySlide, ...promoSlides] : promoSlides);
+    assert.equal(posters.filter(([tag]) => !/\shidden\b/.test(tag)).length, 1);
+    assert.doesNotMatch(posters[0][0], /\shidden\b/);
+    assert.match(posters[0][0], /fetchpriority="high"/);
+    assert.ok(posters.slice(1).every(([tag]) => !tag.includes('fetchpriority="high"')));
+    if (active) {
+      assert.match(posters[0][0], /data-daily-promo/);
+      assert.match(posters[0][0], /31 Desember 2026/);
+      assert.match(promo, />1 \/ 7<\/span>/);
+      assert.equal((promo.match(/href="\/\?pilih-layanan#pilih-paket"/g) || []).length, 2);
+      assert.doesNotMatch(promo, /data-order-service/);
+      assert.match(html, /Harga sebelum diskon\. Potongan otomatis saat checkout\./);
+    }
+  } finally { await fixture.dispose(); }
+}
+
+const mf = runtime(promoEnd);
+const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+try {
+  const setMode = await seed(mf);
   for (const origin of [primary, preview]) {
     const response = await fetch(origin, '/');
     assert.equal(response.status, 200, 'Preview home must render: ' + await response.clone().text());
@@ -84,7 +122,6 @@ try {
     assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
   }
   await setMode('live');
-  const promoSlides = ['les-privat', 'story-6k', '5k', 'qris', 'guru', 'media-sosial'].map(id => '/assets/web/promo-' + id + '.webp');
   for (const page of PAGE_DEFAULTS) {
     const response = await fetch(primary, page.path);
     assert.equal(response.status, 200, 'Every primary public page is available.');
@@ -115,11 +152,11 @@ try {
     }
     assert.ok(html.includes('href="/privasi/"'));
     if (page.path !== '/area/') {
-      assert.ok(html.includes('href="/assets/story-picker.css?v=services-1"'), page.path);
+      assert.ok(html.includes('href="/assets/story-picker.css?v=daily-1"'), page.path);
       assert.ok(html.includes('src="/checkout/preview-links.js?v=services-1"'), page.path);
       assert.match(html, /data-posting="loker"[^>]*aria-current="true">Posting Loker Guru/);
       assert.match(html, /data-posting="les-privat"[^>]*>Promosi Les Privat/);
-      const picker = html.indexOf('src="/assets/story-picker.js?v=package-schedule"');
+      const picker = html.indexOf('src="/assets/story-picker.js?v=daily-1"');
       assert.ok(picker > 0 && picker < html.indexOf('id="posloker-main-js"'), page.path);
     }
     if (page.path === '/') {
@@ -129,6 +166,10 @@ try {
       assert.ok(!html.includes('serviceNav.cloneNode'), 'Do not duplicate the service switch inside the order dialog.');
       assert.match(html, /<script\b(?=[^>]*\bdefer\b)[^>]*src="\/checkout\/preview-links\.js\b/);
       assert.ok(!html.includes('/posloker-payment/assets/frontend.css'));
+      assert.ok(!html.includes('/posloker-payment/assets/frontend.js'));
+      assert.match(html, /id="posloker-main-js"[^>]*defer/);
+      assert.match(html, /var poslokerData = .*"pricing":\{"default":\[\{"id":"contoh"/);
+      assert.match(html, /var poslokerPayment = .*"pricing":\{\}/);
       assert.match(html, /<img\b[^>]*srcset="[^"]*hero-480\.webp 480w[^"]*hero-800\.webp 800w/);
       const posters = [...html.matchAll(/<img\b[^>]*data-src="(\/assets\/web\/promo-[^"]+)"[^>]*>/g)];
       assert.deepEqual(posters.map(match => match[1]), promoSlides);
@@ -198,7 +239,7 @@ try {
   const css = await (await fetch(primary, '/wp-content/themes/posloker-premium/assets/css/main.css')).text();
   const fonts = [...css.matchAll(/url\(['"]?(\/assets\/fonts\/[^)'"]+\.woff2)/g)].map(match => match[1]);
   assert.ok(fonts.length, 'Theme must reference the compressed local fonts.');
-  for (const path of fonts.concat(['hero-480', 'hero-800', 'promo-les-privat-640', 'promo-les-privat-720', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
+  for (const path of fonts.concat(['hero-480', 'hero-800', 'promo-diskon-harian-640', 'promo-diskon-harian-720', 'promo-les-privat-640', 'promo-les-privat-720', 'promo-story-6k-640', 'promo-story-6k-720'].map(name => '/assets/web/' + name + '.webp'))) {
     const response = await fetch(primary, path);
     assert.equal(response.status, 200, path);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -212,7 +253,7 @@ try {
     assert.match(response.headers.get('Content-Type') || '', /^image\//, path);
     assert.equal(await response.text(), '', path);
   }
-  for (const path of ['/privasi/', ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
+  for (const path of ['/privasi/', dailySlide, ...promoSlides, '/assets/visitor.css', '/assets/preferences.js', '/assets/story-picker.js', '/assets/story-picker.css']) {
     assert.equal((await fetch(primary, path)).status, 200, path);
   }
   assert.match(robotsText, /^User-agent: \*\nAllow: \/\n/);

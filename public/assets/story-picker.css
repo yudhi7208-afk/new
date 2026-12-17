@@ -1,3 +1,16 @@
+.pl-daily-note{margin:10px 0 18px;padding:12px 16px;border-radius:12px;background:#fff4b8;color:#092044;font-size:14px;line-height:1.5;text-align:left}
+.pl-daily-note strong{display:block;font-weight:800}
+/* Skip layout and paint of offscreen sections; remember their measured height
+   on return. Keep the interactive package picker and its dropdown uncontained. */
+@media screen {
+  :is(section#layanan, section#cara-kerja, section#area, section#faq):not(:target) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 640px;
+  }
+  @media (max-width: 760px) {
+    section#layanan:not(:target), section#area:not(:target) { contain-intrinsic-block-size: auto 1250px; }
+  }
+}
 .hero .hero-actions { flex-wrap: wrap; gap: 12px; }
 .hero-actions .pl-tutor-cta, .hero-actions .pl-tutor-cta:hover {
   color: #092044;

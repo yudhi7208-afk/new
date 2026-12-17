@@ -7,6 +7,7 @@
   var orderLinks = [stage, cta];
   var slides = Array.from(stage.querySelectorAll('img'));
   var image = slides[0];
+  var dailyUntil = Number(document.getElementById('pl-promo-early')?.dataset.dailyUntil);
   var close = dialog.querySelector('.pl-promo-close');
   var status = dialog.querySelector('.pl-promo-status');
   var toggle = dialog.querySelector('.pl-promo-toggle');
@@ -14,13 +15,43 @@
   var saveData = navigator.connection?.saveData;
   var autoplay = !reducedMotion?.matches && !saveData;
   var rotationTimer;
+  var loadingTimer;
   var hovered = false;
   var key = 'posloker-homepage-promo-seen-v2';
   var attempted = false;
+  var awaitingFirst = false;
   var active = 0;
   var pendingStep = 0;
   var gesture = null;
   var lastSwipe = 0;
+
+  // The Worker supplies the campaign and expiry together. Recheck on wake/BFCache:
+  // a paused or backgrounded tab must not keep an expired offer or CTA.
+  function expirePromotion() {
+    if (image.dataset.dailyPromo === undefined || dailyUntil > Date.now()) return;
+    var expired = slides.shift();
+    expired.remove();
+    image = slides[0];
+    active = Math.max(active - 1, 0);
+    document.dispatchEvent(new Event('posloker:promo-ended'));
+    if (!dialog.open) {
+      if (awaitingFirst) loadSlide(image);
+      return;
+    }
+    var current = ready(slides[active]) ? active : slides.findIndex(ready);
+    if (current === -1) { dialog.close(); return; }
+    showSlide(current);
+    queueRotation();
+  }
+  if (image.dataset.dailyPromo !== undefined) {
+    function checkDeadline() {
+      if (dailyUntil > Date.now()) setTimeout(checkDeadline, Math.min(2147483647, dailyUntil - Date.now()));
+      else expirePromotion();
+    }
+    checkDeadline();
+    document.addEventListener('visibilitychange', expirePromotion);
+    window.addEventListener('pageshow', expirePromotion);
+  }
 
   function loadSlide(slide) {
     if (slide.hasAttribute('src')) return;
@@ -28,6 +59,10 @@
     if (preload && preload.imageSrcset && preload.getAttribute('href') === slide.dataset.src) {
       slide.sizes = preload.imageSizes;
       slide.srcset = preload.imageSrcset;
+    } else if (slide.dataset.dailyPromo !== undefined || slide.dataset.service === 'les-privat' || slide.dataset.src.endsWith('promo-story-6k.webp')) {
+      var base = slide.dataset.src.slice(0, -5);
+      slide.sizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
+      slide.srcset = base + '-640.webp 640w, ' + base + '-720.webp 720w, ' + slide.dataset.src + ' 896w';
     }
     slide.src = slide.dataset.src;
   }
@@ -51,9 +86,15 @@
     slides[active].hidden = false;
     // The wizard uses data-order-service; new tabs use the actual href.
     var tutoring = slides[active].dataset.service === 'les-privat';
+    var daily = slides[active].dataset.dailyPromo !== undefined;
     orderLinks.forEach(function (link) {
-      link.dataset.orderService = tutoring ? 'les-privat' : 'loker';
-      link.href = tutoring ? '/?service=les-privat#pilih-paket' : '/#pilih-paket';
+      if (daily) {
+        delete link.dataset.orderService;
+        link.href = '/?pilih-layanan#pilih-paket';
+      } else {
+        link.dataset.orderService = tutoring ? 'les-privat' : 'loker';
+        link.href = tutoring ? '/?service=les-privat#pilih-paket' : '/#pilih-paket';
+      }
     });
     cta.textContent = tutoring ? 'Lihat Paket Promosi Les Privat →' : 'Lihat Paket Kota →';
     status.textContent = (active + 1) + ' / ' + slides.length;
@@ -61,21 +102,39 @@
 
   function stopRotation() {
     clearTimeout(rotationTimer);
+    clearTimeout(loadingTimer);
     rotationTimer = undefined;
   }
 
   function canRotate() {
-    return dialog.open && autoplay && !document.hidden && !gesture && !hovered &&
-      nextReady(1) !== -1;
+    return dialog.open && autoplay && !document.hidden && !gesture && !hovered;
   }
 
   function queueRotation() {
     stopRotation();
     if (!canRotate()) return;
+    // Fetch just the next poster and one fallback while the current one shows.
+    // A manual swipe still requests all remaining posters immediately.
+    loadingTimer = setTimeout(function () {
+      if (!canRotate()) return;
+      var available = 0;
+      for (var step = 1; step < slides.length && available < 2; step++) {
+        var upcoming = slides[(active + step) % slides.length];
+        if (upcoming.hasAttribute('src') && upcoming.complete && !ready(upcoming)) continue;
+        upcoming.fetchPriority = 'low';
+        loadSlide(upcoming);
+        available++;
+      }
+    }, 1000);
     rotationTimer = setTimeout(function () {
       rotationTimer = undefined;
       if (!canRotate()) return;
-      showSlide(nextReady(1));
+      var next = nextReady(1);
+      if (next === -1) {
+        slides.forEach(loadSlide); // If both candidates failed, race the rest.
+        return;
+      }
+      showSlide(next);
       queueRotation();
     }, 4000);
   }
@@ -115,7 +174,7 @@
     });
   });
   document.addEventListener('visibilitychange', queueRotation);
-  dialog.addEventListener('close', stopRotation);
+  dialog.addEventListener('close', function () { stopRotation(); clearTimeout(loadingTimer); });
   close.addEventListener('click', function () { dialog.close(); });
   dialog.querySelector('.pl-promo-prev').addEventListener('click', function () { navigate(-1); });
   dialog.querySelector('.pl-promo-next').addEventListener('click', function () { navigate(1); });
@@ -178,10 +237,10 @@
       if (localStorage.getItem('pl-preferences-v1') === 'allow' && Number(localStorage.getItem('pl-promo-until')) > Date.now()) return false;
     } catch (error) {}
     attempted = true;
-    var settled = false;
+    awaitingFirst = true;
     function finish(index) {
-      if (settled) return;
-      settled = true;
+      if (!awaitingFirst) return;
+      awaitingFirst = false;
       clearTimeout(timer);
       slides.forEach(function (slide) {
         slide.removeEventListener('load', tryOpen);
@@ -199,13 +258,12 @@
         if (localStorage.getItem('pl-preferences-v1') === 'allow') localStorage.setItem('pl-promo-until', String(Date.now() + 86400000));
       } catch (error) {}
       renderToggle();
-      if (autoplay) slides.forEach(loadSlide);
       queueRotation();
     }
     // Give the lead poster priority. After a failure or 5s, race all remaining
     // posters; a late lead poster can still join subsequent rotations.
     function tryOpen() {
-      if (settled) return;
+      if (!awaitingFirst) return;
       if (ready(image)) return finish(0);
       slides.forEach(loadSlide);
       var index = slides.findIndex(ready);

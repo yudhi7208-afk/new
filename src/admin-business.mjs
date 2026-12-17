@@ -126,11 +126,16 @@ async function inputJson(request) {
   try { const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); if (!object(value)) fail(); return value; }
   catch (error) { if (error instanceof HttpError) throw error; fail('Isian pengaturan tidak valid.'); }
 }
-async function rawBusiness(db) {
-  const results = await db.batch([
+function businessStatements(db) {
+  return [
     db.prepare("SELECT key,value_json FROM commerce_settings WHERE key IN ('catalog_json','payout_json')"),
     db.prepare('SELECT revision,site_json,updated_at AS updatedAt FROM business_admin_state WHERE id=1'),
-  ]);
+  ];
+}
+async function rawBusiness(db) {
+  return parseBusiness(await db.batch(businessStatements(db)));
+}
+function parseBusiness(results) {
   const values = new Map(rows(results[0]).map(row => [row.key, row.value_json])), state = rows(results[1])[0];
   if (!state || !Number.isSafeInteger(state.revision)) throw new HttpError(503, 'Skema pengaturan admin belum siap.');
   let catalog, payout, site;
@@ -145,8 +150,19 @@ async function rawBusiness(db) {
     rawCatalog: values.get('catalog_json'), rawPayout: values.get('payout_json'), rawSite: state.site_json };
 }
 export async function readBusinessSettings(db) {
-  const current = await rawBusiness(db);
+  return settingsView(await rawBusiness(db));
+}
+function settingsView(current) {
   return { revision: current.revision, updatedAt: current.updatedAt, catalog: current.catalog, payout: current.payout, site: current.site };
+}
+// One coherent snapshot and one D1 round trip, without caching customer-facing prices.
+export async function readPublicPage(db, path) {
+  const results = await db.batch([
+    ...businessStatements(db),
+    db.prepare("SELECT value_json FROM commerce_settings WHERE key='mode'"),
+    db.prepare('SELECT data_json FROM page_content WHERE path=?').bind(path),
+  ]);
+  return { settings: settingsView(parseBusiness(results)), modeRow: rows(results[2])[0], saved: rows(results[3])[0] };
 }
 function pageDto(base, stored) {
   const defaults = Object.fromEntries(CONTENT_FIELDS.map(field => [field, base[field] || '']));

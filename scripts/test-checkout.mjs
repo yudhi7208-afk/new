@@ -142,6 +142,75 @@ function assertAdminOrderLink(result, expectedName = 'Synthetic Employer') {
   if (result.receiptKey) assert.ok(!message.includes(result.receiptKey));
 }
 
+async function checkDailyDiscount() {
+  const starts = Date.parse('2026-12-18T00:00:00+07:00');
+  const ends = Date.parse('2027-01-01T00:00:00+07:00');
+  const city = 'Kota Sintetis', packageId = 'singkat';
+  const get = async (env, buyer, options = {}) => (await (await api(env, '/api/checkout/quote',
+    { city, packageId, ...options }, buyer)).json()).quote;
+  function verify(q, gross, percent) {
+    assert.equal(q.originalAmount, gross);
+    assert.equal(q.discountPercent, percent);
+    assert.equal(q.discountAmount, Math.round(gross * percent / 100));
+    assert.equal(q.baseAmount, gross - q.discountAmount);
+    assert.ok(Number.isInteger(q.uniqueCode) && q.uniqueCode >= 1 && q.uniqueCode <= 99);
+    assert.equal(q.amount, q.baseAmount + q.uniqueCode);
+  }
+
+  clock = starts - 1000;
+  const env = fixture('live'), buyer = await session(env, '203.0.113.120', false);
+  const prior = await get(env, buyer);
+  verify(prior, 10000, 0);
+  // A pre-deployment quote had only the ordinary payout snapshot.
+  env.CUSTOMER_DB.sqlite.prepare('UPDATE checkout_quotes SET payout_json=? WHERE id=?')
+    .run(JSON.stringify(settings.payout), prior.id);
+  clock = starts;
+  assert.deepEqual(await get(env, buyer, { resumeId: prior.id }), prior);
+  const first = await get(env, buyer);
+  const rate = first.discountPercent;
+  assert.ok(Number.isInteger(rate) && rate >= 1 && rate <= 5);
+  verify(first, 10000, rate);
+  await rejected(() => get(env, buyer, { discountPercent: 99 }), 400);
+  await rejected(() => api(env, '/api/checkout/submit', form(buyer, first, { discountAmount: '9999' }), buyer), 400);
+  const free = await get(env, buyer, { city: 'Gratis Sintetis' });
+  assert.equal(free.amount, 0);
+  assert.equal(free.uniqueCode, 0);
+  assert.equal(free.discountAmount, 0);
+
+  // Same WIB day, different UTC day, independent checkout and preview session.
+  clock += 12 * 3600000;
+  const preview = fixture(), catalog = structuredClone(settings.catalog);
+  catalog.cities.push({ name: 'Daerah Sintetis', pricingKey: 'no-custom-tariff' });
+  catalog.pricing.default = [{ id: packageId, name: 'Default', price: 12345, features: [] }];
+  preview.CUSTOMER_DB.sqlite.prepare("UPDATE commerce_settings SET value_json=? WHERE key='catalog_json'").run(JSON.stringify(catalog));
+  const admin = await session(preview);
+  verify(await get(preview, admin, { city: 'Daerah Sintetis', quantity: 3 }), 12345 * 3, rate);
+  verify(await get(preview, admin, { service: 'les-privat', quantity: 3, packageId: 'komplit-plus' }), 52500, rate);
+  for (const [days, gross] of [[1, 6000], [3, 17000], [7, 40000], [10, 55000]]) {
+    verify(await get(preview, admin, { packageId: 'story-' + days + 'x' }), gross, rate);
+    verify(await get(preview, admin, { packageId: 'story-' + days + 'x', service: 'les-privat' }), gross + 2500, rate);
+  }
+
+  clock = ends - 1000;
+  const finalBuyer = await session(env, '203.0.113.121', false);
+  const last = await get(env, finalBuyer);
+  assert.ok(Number.isInteger(last.discountPercent) && last.discountPercent >= 1 && last.discountPercent <= 5);
+  verify(last, 10000, last.discountPercent);
+  clock = ends;
+  verify(await get(env, finalBuyer), 10000, 0);
+  assert.deepEqual(await get(env, finalBuyer, { resumeId: last.id }), last,
+    'Do not reprice payment instructions already issued before midnight.');
+  const paid = await (await api(env, '/api/checkout/submit', form(finalBuyer, last), finalBuyer)).json();
+  assert.equal(paid.order.amount, last.amount);
+  assert.ok(new URL(paid.whatsappUrl).searchParams.get('text').includes('Total: Rp' + last.amount.toLocaleString('id-ID')));
+  const saved = env.CUSTOMER_DB.sqlite.prepare('SELECT base_amount, unique_code, amount FROM commerce_orders WHERE quote_id=?').get(last.id);
+  assert.equal(saved.base_amount, last.baseAmount);
+  assert.equal(saved.unique_code, last.uniqueCode);
+  assert.equal(saved.amount, last.amount);
+  const slot = env.CUSTOMER_DB.sqlite.prepare('SELECT slot_key FROM checkout_code_reservations WHERE quote_id=?').get(last.id);
+  assert.equal(slot.slot_key, 'live:' + last.amount);
+}
+
 try {
   assert.equal(await handleCheckout(req('/api/other'), {}), null);
   await rejected(() => api({}, '/api/checkout/session'), 503);
@@ -578,6 +647,7 @@ try {
   await rejected(()=>api(receiptLimited,receiptPath,limitedCapability,{ip:'198.51.100.250'}),429);
   assert.equal(count(receiptLimited,'checkout_rate_limits'),globallyFullCount,'A globally blocked receipt request cannot allocate another address bucket');
 
+  await checkDailyDiscount();
   for (const fixtureDb of fixtures) {
     assert.equal(fixtureDb.sqlite.prepare('PRAGMA quick_check').get().quick_check, 'ok');
     assert.equal(fixtureDb.sqlite.prepare('PRAGMA foreign_key_check').all().length, 0);

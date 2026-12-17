@@ -22,8 +22,10 @@
   link.rel = 'preload';
   link.as = 'image';
   link.fetchPriority = 'high';
-  link.href = '/assets/web/promo-les-privat.webp';
-  link.imageSrcset = '/assets/web/promo-les-privat-640.webp 640w, /assets/web/promo-les-privat-720.webp 720w, ' + link.href + ' 896w';
+  var poster = Number(document.currentScript.dataset.dailyUntil) > Date.now()
+    ? '/assets/web/promo-diskon-harian' : '/assets/web/promo-les-privat';
+  link.href = poster + '.webp';
+  link.imageSrcset = poster + '-640.webp 640w, ' + poster + '-720.webp 720w, ' + link.href + ' 896w';
   link.imageSizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
   document.head.appendChild(link);
 }());
@@ -428,6 +430,7 @@
 #pl-order-wizard .pl-w-actions{flex:none;padding:12px 16px max(14px,env(safe-area-inset-bottom));box-shadow:0 -4px 20px #09204412;border-top:1px solid #d3e3f6;background:white}
 #pl-order-wizard .pl-w-total{display:flex;gap:8px;justify-content:space-between;align-items:center;font-size:14px;line-height:1.35;margin:0 0 10px;font-weight:800}
 #pl-order-wizard .pl-w-total strong{white-space:nowrap;font-size:17px;color:#075ebd}
+#pl-order-wizard .pl-w-discount{display:block;margin:0 0 8px;color:#075ebd;font-size:13px;line-height:1.4}
 #pl-order-wizard .pl-w-checkout{display:block;text-align:center;padding:13px;background:#085eb6;color:#fff;border-radius:10px;text-decoration:none;font-weight:800;line-height:1.35}
 @media(max-height:430px){#pl-order-wizard .pl-w-actions{padding-block:8px}#pl-order-wizard .pl-w-total{margin-bottom:4px}}
 #pl-order-wizard .pl-w-back{background:none;border:0;color:#0866cb;padding:8px 0}
@@ -497,14 +500,17 @@ document.addEventListener('DOMContentLoaded', function () {
  document.body.appendChild(wizard);
  var money = new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
  var escape = function(v){return String(v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
- function shell(title) {
+ function shell(title, pickingService) {
   wizard.classList.remove('pl-w-picking');
   wizard.innerHTML = '<button type="button" class="pl-w-close" aria-label="Tutup pilihan paket">×</button><h2 id="pl-w-title">'+escape(title)+'</h2>';
-  var label = document.createElement('strong');
-  label.id = 'pl-w-service';
-  label.className = 'pl-w-service';
-  label.textContent = poslokerData.service === 'les-privat' ? poslokerData.tutoring.name : 'Posting Loker Guru';
-  wizard.appendChild(label);
+  wizard.setAttribute('aria-labelledby',pickingService?'pl-w-title':'pl-w-title pl-w-service');
+  if(!pickingService){
+   var label = document.createElement('strong');
+   label.id = 'pl-w-service';
+   label.className = 'pl-w-service';
+   label.textContent = poslokerData.service === 'les-privat' ? poslokerData.tutoring.name : 'Posting Loker Guru';
+   wizard.appendChild(label);
+  }
   wizard.querySelector('.pl-w-close').onclick = function(){wizard.close();};
  }
  function packages(option) {
@@ -531,6 +537,11 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   var actions=document.createElement('div'); actions.className='pl-w-actions';
   actions.innerHTML='<div class="pl-w-total" aria-live="polite"><span></span><strong></strong></div><a class="pl-w-checkout">Checkout →</a>';
+  if(Number(document.getElementById('pl-promo-early')?.dataset.dailyUntil)>Date.now()){
+   var notice=document.createElement('small'); notice.className='pl-w-discount';
+   notice.textContent='Harga sebelum diskon. Potongan otomatis saat checkout.';
+   actions.querySelector('a').before(notice);
+  }
   wizard.appendChild(actions);
   var checkout=actions.querySelector('a');
   function update(){
@@ -570,6 +581,22 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   wizard.scrollTop=0;input.focus({preventScroll:true});
  }
+ document.addEventListener('posloker:promo-ended',function(){wizard.querySelector('.pl-w-discount')?.remove();});
+ function chooseService(){
+  if(wizard.open)return;
+  wizard.onclose=null;
+  shell('Pilih layanan',true);
+  var choices=document.createElement('div'); choices.className='pl-w-results';
+  ['loker','les-privat'].forEach(function(service){
+   var button=document.createElement('button'); button.type='button';
+   button.textContent=service==='loker'?'Posting Loker Guru':poslokerData.tutoring.name;
+   button.onclick=function(){changeService(service);search();};
+   choices.appendChild(button);
+  });
+  wizard.appendChild(choices);
+  wizard.showModal();
+  choices.querySelector('button').focus({preventScroll:true});
+ }
  function open(requested){
   if(wizard.open)return;
   var option=Array.from(city.options).find(function(o){return o.value && o.value===requested;});
@@ -583,6 +610,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var url=new URL(link.href,location.href);
   if(url.origin===location.origin && url.hash==='#pilih-paket'){
    event.preventDefault();
+   if(url.searchParams.has('pilih-layanan')){chooseService();return;}
    if(link.dataset.posting){
     changeService(link.dataset.posting);
     return;
@@ -592,6 +620,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
  });
  var requested=new URLSearchParams(location.search).get('kota');
+ if(location.hash==='#pilih-paket' && new URLSearchParams(location.search).has('pilih-layanan')){chooseService();return;}
  if(location.hash==='#pilih-paket' || ((requested || poslokerData.service==='les-privat') && !location.hash)){open(requested);return;}
  var hours=document.getElementById('pl-posting-hours');
  if(hours && hours.open){
@@ -677,7 +706,7 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
  </div>
  <a href="/?service=les-privat#pilih-paket" data-order-service="les-privat" class="pl-promo-cta">Lihat Paket Promosi Les Privat →</a>
 </dialog>
-<script src="/assets/promo/homepage.js?v=9" defer></script>
+<script src="/assets/promo/homepage.js?v=10" defer></script>
 <!-- /posloker-homepage-promo-v3 -->
 </body>
 </html>

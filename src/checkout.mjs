@@ -1,6 +1,7 @@
 import { HttpError, requireAdmin } from './admin-auth.mjs';
 import { withStoryPackages } from './story-packages.mjs';
 import { tutoring as tutoringService } from './posting-services.mjs';
+import { dailyPrice } from './daily-discount.mjs';
 
 // Public checkout contains no source customer data or runtime settings.
 const COOKIE = '__Host-posloker-checkout';
@@ -177,8 +178,9 @@ function selectedPackage(settings, cityName, packageId) {
   if (!selected) throw new HttpError(400, 'Kota atau paket tidak valid.');
   return selected;
 }
-function quoteDto(quote) {
-  return { id: quote.id, city: quote.city, packageId: quote.package_id, packageName: quote.package_name, baseAmount: quote.base_amount, uniqueCode: quote.unique_code, amount: quote.amount, expiresAt: quote.expires_at };
+function quoteDto(quote, price) {
+  return { id: quote.id, city: quote.city, packageId: quote.package_id, packageName: quote.package_name,
+    ...price, uniqueCode: quote.unique_code, amount: quote.amount, expiresAt: quote.expires_at };
 }
 async function createQuote(request, db, session, settings) {
   csrf(request.headers.get('X-CSRF-Token'), session);
@@ -209,27 +211,41 @@ async function createQuote(request, db, session, settings) {
         AND expires_at>? AND consumed_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM checkout_submissions WHERE quote_id=checkout_quotes.id)`)
       .bind(input.resumeId, session.token_hash, city, selected.id, settings.preview ? 1 : 0, now()).first();
-    if (!current || current.base_amount !== selected.price || current.package_name !== selected.name ||
+    // An existing payment keeps its original discount, even after midnight.
+    // Quotes without a snapshot predate the promotion or paid the normal price.
+    const snapshot = current && JSON.parse(current.payout_json).dailyDiscount;
+    const discountPercent = snapshot?.discountPercent ?? 0;
+    const discountAmount = Math.round(selected.price * discountPercent / 100);
+    const savedPrice = { originalAmount: selected.price, discountPercent, discountAmount, baseAmount: selected.price - discountAmount };
+    if (!current || !Number.isInteger(discountPercent) || discountPercent < 0 || discountPercent > 5 ||
+        (snapshot && snapshot.originalAmount !== selected.price) ||
+        current.base_amount !== savedPrice.baseAmount || current.package_name !== selected.name ||
         current.features_json !== JSON.stringify(selected.features)) {
       throw new HttpError(410, 'Penawaran sebelumnya tidak lagi tersedia. Jika sudah bayar, jangan bayar ulang. Hubungi admin untuk pengecekan.');
     }
-    return json({ quote: quoteDto(current), preview: settings.preview });
+    return json({ quote: quoteDto(current, savedPrice), preview: settings.preview });
   }
+  const createdAt = now();
+  const price = dailyPrice(selected.price, createdAt * 1000);
+  const { baseAmount } = price;
+  // Persist the breakdown alongside the original payment terms; the database
+  // and receipts still use net base_amount + the separately reserved code.
+  const payout = price.discountAmount ? { ...settings.payout, dailyDiscount: price } : settings.payout;
   const starting = crypto.getRandomValues(new Uint8Array(1))[0] % 99;
-  for (let attempt = 0; attempt < (selected.price ? 99 : 1); attempt++) {
-    const unique = selected.price ? (starting + attempt) % 99 + 1 : 0;
+  for (let attempt = 0; attempt < (baseAmount ? 99 : 1); attempt++) {
+    const unique = baseAmount ? (starting + attempt) % 99 + 1 : 0;
     const quote = { id: 'quote_' + random(16), city, package_id: selected.id, package_name: selected.name,
-      base_amount: selected.price, unique_code: unique, amount: selected.price + unique, expires_at: Math.min(now() + HOUR, session.expires_at) };
+      base_amount: baseAmount, unique_code: unique, amount: baseAmount + unique, expires_at: Math.min(createdAt + HOUR, session.expires_at) };
     const statements = [db.prepare(`INSERT INTO checkout_quotes(id,session_hash,city,package_id,package_name,features_json,payout_json,base_amount,unique_code,amount,is_test,created_at,expires_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(quote.id, session.token_hash, city, selected.id, selected.name, JSON.stringify(selected.features), JSON.stringify(settings.payout), selected.price, unique, quote.amount, settings.preview ? 1 : 0, now(), quote.expires_at)];
-    if (selected.price) {
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(quote.id, session.token_hash, city, selected.id, selected.name, JSON.stringify(selected.features), JSON.stringify(payout), baseAmount, unique, quote.amount, settings.preview ? 1 : 0, createdAt, quote.expires_at)];
+    if (baseAmount) {
       const slot = (settings.preview ? 'preview:' : 'live:') + quote.amount;
       statements.unshift(db.prepare('DELETE FROM checkout_code_reservations WHERE slot_key=? AND expires_at<=?').bind(slot, now()));
       statements.push(db.prepare('INSERT INTO checkout_code_reservations(slot_key,quote_id,expires_at) VALUES(?,?,?)').bind(slot, quote.id, quote.expires_at));
     }
-    try { await db.batch(statements); return json({ quote: quoteDto(quote), preview: settings.preview }); }
+    try { await db.batch(statements); return json({ quote: quoteDto(quote, price), preview: settings.preview }); }
     catch (error) {
-      if (selected.price && String(error?.message || '').includes('checkout_code_reservations.slot_key')) continue;
+      if (baseAmount && String(error?.message || '').includes('checkout_code_reservations.slot_key')) continue;
       throw error;
     }
   }

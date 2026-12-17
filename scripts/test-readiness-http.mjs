@@ -134,9 +134,13 @@ async function run() {
     check(!privatePayoutKeys(data) && !privatePayoutKeys(payment), 'Private payout properties were included in public runtime JSON.');
     for (const city of session.catalog.cities) {
       const packages = session.catalog.pricing[city.pricingKey] || session.catalog.pricing.default;
-      check(Array.isArray(packages) && equal(payment.pricing[slug(city.name)], packages), 'A city runtime alias does not follow the configured pricing group.');
+      // The homepage's two selectors use the city option -> group in poslokerData;
+      // other pages still use the legacy city slug map.
+      const activePackages = path === '/' ? (data.pricing[city.pricingKey] || data.pricing.default) : payment.pricing[slug(city.name)];
+      check(Array.isArray(packages) && equal(activePackages, packages), 'A city runtime alias does not follow the configured pricing group.');
     }
-    check(html.indexOf('data-posloker-config="poslokerPayment"') < html.search(/src="\/wp-content\/plugins\/posloker-payment\/assets\/frontend\.js(?:\?[^"]*)?"/) &&
+    const paymentConsumer = path === '/' ? html.indexOf('id="posloker-main-js"') : html.search(/src="\/wp-content\/plugins\/posloker-payment\/assets\/frontend\.js(?:\?[^"]*)?"/);
+    check(html.indexOf('data-posloker-config="poslokerPayment"') < paymentConsumer &&
       html.indexOf('data-posloker-config="poslokerData"') < html.search(/src="\/wp-content\/themes\/posloker-premium\/assets\/js\/main\.js(?:\?[^"]*)?"/), 'A runtime configuration is assigned after its consumer script.');
     const page = defaults.get(path);
     check(page, 'A public page is missing its known source mapping.');
@@ -167,6 +171,7 @@ async function run() {
       }
     } else if (path === '/') {
       const options = [...html.matchAll(/<option\b([^>]*)>/gi)];
+      check(!html.includes('/posloker-payment/assets/frontend.js') && html.includes('id="posloker-main-js"'), 'Only the theme calculator should own homepage checkout links.');
       for (const city of session.catalog.cities) {
         const option = options.find(match => attribute(match[1], 'value') === city.name);
         check(option && attribute(option[1], 'data-rule') === city.pricingKey, 'A public calculator does not use the current city pricing group.');

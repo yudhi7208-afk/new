@@ -1,5 +1,14 @@
 (() => {
   'use strict';
+  const promoNote = document.querySelector('.pl-daily-note');
+  if (promoNote) {
+    const hideAfterEnd = () => {
+      const left = Number(promoNote.dataset.until) - Date.now();
+      if (left <= 0) promoNote.remove();
+      else setTimeout(hideAfterEnd, left);
+    };
+    hideAfterEnd();
+  }
   // Use the actual offers (not a per-post multiplier). Keep the other packages in order.
   function storyCount(id) {
     return Number(/^story-(\d+)x$/.exec(id)?.[1] || 0);
