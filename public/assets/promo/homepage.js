@@ -18,6 +18,7 @@
   var key = 'posloker-homepage-promo-seen-v2';
   var attempted = false;
   var active = 0;
+  var pendingStep = 0;
   var gesture = null;
   var lastSwipe = 0;
 
@@ -31,10 +32,22 @@
     slide.src = slide.dataset.src;
   }
 
-  function changeSlide(step) {
+  function ready(slide) {
+    return slide.complete && slide.naturalWidth > 0;
+  }
+
+  // Skip broken and pending posters, without removing slow ones from later turns.
+  function nextReady(step) {
+    for (var offset = 1; offset < slides.length; offset++) {
+      var index = (active + step * offset + slides.length) % slides.length;
+      if (ready(slides[index])) return index;
+    }
+    return -1;
+  }
+
+  function showSlide(index) {
     slides[active].hidden = true;
-    active = (active + step + slides.length) % slides.length;
-    loadSlide(slides[active]);
+    active = index;
     slides[active].hidden = false;
     // The wizard uses data-order-service; new tabs use the actual href.
     var tutoring = slides[active].dataset.service === 'les-privat';
@@ -48,19 +61,21 @@
 
   function stopRotation() {
     clearTimeout(rotationTimer);
+    rotationTimer = undefined;
   }
 
   function canRotate() {
     return dialog.open && autoplay && !document.hidden && !gesture && !hovered &&
-      slides.every(function (slide) { return slide.complete && slide.naturalWidth > 0; });
+      nextReady(1) !== -1;
   }
 
   function queueRotation() {
     stopRotation();
     if (!canRotate()) return;
     rotationTimer = setTimeout(function () {
+      rotationTimer = undefined;
       if (!canRotate()) return;
-      changeSlide(1);
+      showSlide(nextReady(1));
       queueRotation();
     }, 4000);
   }
@@ -72,7 +87,11 @@
   }
 
   function navigate(step) {
-    changeSlide(step);
+    // With autoplay disabled, start loading alternatives on the first manual action.
+    slides.forEach(loadSlide);
+    var index = nextReady(step);
+    pendingStep = index === -1 ? step : 0;
+    if (index !== -1) showSlide(index);
     queueRotation();
   }
 
@@ -88,7 +107,13 @@
     renderToggle();
     stopRotation();
   });
-  slides.forEach(function (slide) { slide.addEventListener('load', queueRotation); });
+  slides.forEach(function (slide) {
+    slide.addEventListener('load', function () {
+      if (!dialog.open) return;
+      if (pendingStep) navigate(pendingStep);
+      else if (rotationTimer === undefined) queueRotation();
+    });
+  });
   document.addEventListener('visibilitychange', queueRotation);
   dialog.addEventListener('close', stopRotation);
   close.addEventListener('click', function () { dialog.close(); });
@@ -154,16 +179,19 @@
     } catch (error) {}
     attempted = true;
     var settled = false;
-    function finish(loaded) {
+    function finish(index) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      image.removeEventListener('load', onLoad);
-      image.removeEventListener('error', onError);
+      slides.forEach(function (slide) {
+        slide.removeEventListener('load', tryOpen);
+        slide.removeEventListener('error', tryOpen);
+      });
       // Never interrupt another modal, a checkout deep link, or data entry.
       if (location.hash === '#pilih-paket' || document.querySelector('dialog[open]') ||
           document.activeElement?.matches('input,select,textarea,[contenteditable="true"]')) return;
-      if (!loaded) { fallback(); return; }
+      if (index === -1) { fallback(); return; }
+      showSlide(index);
       try { dialog.showModal(); } catch (error) { fallback(); return; }
       close.focus({ preventScroll: true });
       try {
@@ -174,13 +202,22 @@
       if (autoplay) slides.forEach(loadSlide);
       queueRotation();
     }
-    function onLoad() { finish(image.naturalWidth > 0); }
-    function onError() { finish(false); }
-    var timer = setTimeout(onError, 5000);
-    image.addEventListener('load', onLoad);
-    image.addEventListener('error', onError);
+    // Give the lead poster priority. After a failure or 5s, race all remaining
+    // posters; a late lead poster can still join subsequent rotations.
+    function tryOpen() {
+      if (settled) return;
+      if (ready(image)) return finish(0);
+      slides.forEach(loadSlide);
+      var index = slides.findIndex(ready);
+      if (index !== -1 || slides.every(function (slide) { return slide.complete; })) finish(index);
+    }
+    var timer = setTimeout(tryOpen, 5000);
+    slides.forEach(function (slide) {
+      slide.addEventListener('load', tryOpen);
+      slide.addEventListener('error', tryOpen);
+    });
     loadSlide(image);
-    if (image.complete) onLoad();
+    if (image.complete) tryOpen();
     return true;
   };
 }());
