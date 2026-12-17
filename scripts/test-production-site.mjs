@@ -108,6 +108,8 @@ try {
     if (page.path === '/') {
       assert.match(html.split('</head>')[0], /<meta name="google-site-verification" content="[\w-]+"/);
       checkPromoPreload(html, promoSlides[0]);
+      assert.ok(html.includes('pl-w-title pl-w-service'));
+      assert.ok(!html.includes('serviceNav.cloneNode'), 'Do not duplicate the service switch inside the order dialog.');
       assert.match(html, /<script\b(?=[^>]*\bdefer\b)[^>]*src="\/checkout\/preview-links\.js\b/);
       assert.ok(!html.includes('/posloker-payment/assets/frontend.css'));
       assert.match(html, /<img\b[^>]*srcset="[^"]*hero-480\.webp 480w[^"]*hero-800\.webp 800w/);

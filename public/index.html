@@ -415,6 +415,7 @@
 #pl-order-wizard input[type=search]{width:100%;padding:14px;border:1px solid #99b8df;border-radius:10px;box-sizing:border-box}
 #pl-order-wizard button{cursor:pointer}
 #pl-order-wizard .pl-w-close{float:right;background:none;border:0;font-size:24px;padding:4px 10px}
+#pl-order-wizard .pl-w-service{clear:both;display:block;margin:14px 0 8px;padding:12px;border-radius:10px;background:#075bb8;color:#fff;text-align:center;font-size:16px;font-weight:800;line-height:1.4}
 #pl-order-wizard .pl-w-results{max-height:260px;overflow:auto;margin-top:12px}
 #pl-order-wizard .pl-w-results button{display:block;width:100%;text-align:left;padding:14px;background:#f4f8ff;border:1px solid #d5e2f5;border-radius:8px;margin:6px 0;color:#092044}
 #pl-order-wizard .pl-w-package{display:block;padding:16px;border:1px solid #c7d8ed;border-radius:12px;margin:12px 0;cursor:pointer}
@@ -465,7 +466,6 @@ document.addEventListener('DOMContentLoaded', function () {
  }
  var city = document.querySelector('[data-calculator] [data-city]');
  if (!city || typeof poslokerData === 'undefined') return;
- var serviceNav = document.querySelector('[data-calculator] .pl-services');
  function changeService(service) {
   if (service === poslokerData.service || !['loker','les-privat'].includes(service)) return;
   var tutoring = service === 'les-privat';
@@ -492,7 +492,7 @@ document.addEventListener('DOMContentLoaded', function () {
   history.replaceState(history.state,'',url);
   city.dispatchEvent(new CustomEvent('posloker:service-changed'));
  }
- var wizard = document.createElement('dialog'); wizard.id = 'pl-order-wizard'; wizard.setAttribute('aria-labelledby','pl-w-title');
+ var wizard = document.createElement('dialog'); wizard.id = 'pl-order-wizard'; wizard.setAttribute('aria-labelledby','pl-w-title pl-w-service');
  if (typeof wizard.showModal !== 'function') return;
  document.body.appendChild(wizard);
  var money = new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
@@ -500,19 +500,22 @@ document.addEventListener('DOMContentLoaded', function () {
  function shell(title) {
   wizard.classList.remove('pl-w-picking');
   wizard.innerHTML = '<button type="button" class="pl-w-close" aria-label="Tutup pilihan paket">×</button><h2 id="pl-w-title">'+escape(title)+'</h2>';
-  if (serviceNav) wizard.appendChild(serviceNav.cloneNode(true));
+  var label = document.createElement('strong');
+  label.id = 'pl-w-service';
+  label.className = 'pl-w-service';
+  label.textContent = poslokerData.service === 'les-privat' ? poslokerData.tutoring.name : 'Posting Loker Guru';
+  wizard.appendChild(label);
   wizard.querySelector('.pl-w-close').onclick = function(){wizard.close();};
  }
- function packages(option, selection) {
+ function packages(option) {
   var items = poslokerData.packagesFor(option.dataset.rule);
-  wizardCity = option;
   shell('Pilih paket untuk '+option.value);
   var back = document.createElement('button'); back.type='button'; back.className='pl-w-back'; back.textContent='← Ganti kota'; back.onclick=search; wizard.appendChild(back);
   if (!items.length) { var empty=document.createElement('p');empty.textContent='Paket belum tersedia. Silakan pilih kota lain.';wizard.appendChild(empty);return; }
   wizard.classList.add('pl-w-picking');
   var panel=document.createElement('div'); panel.className='pl-w-panel';
   panel.append(...wizard.childNodes); wizard.appendChild(panel);
-  var previous=selection || (city.value===option.value && document.querySelector('[data-calculator] input[name="city-package"]:checked'));
+  var previous=city.value===option.value && document.querySelector('[data-calculator] input[name="city-package"]:checked');
   var current=previous?.value, currentQuantity=Number(previous?.dataset?.quantity || 1);
   var story=window.poslokerStoryChoice?.(items,'pl-w-package',current);
   if(story)panel.appendChild(story.card);
@@ -545,8 +548,6 @@ document.addEventListener('DOMContentLoaded', function () {
   wizard.onclose=function(){
    var selected=panel.querySelector('input:checked');
    var quantity=Number(selected?.dataset.quantity || 1);
-   // The dialog may have rebuilt its cards after a service switch. Compare
-   // against the inline picker, not the dialog's latest starting values.
    var inline=city.form.querySelector('input[name="city-package"]:checked');
    if(selected && selected.isConnected && (city.value!==option.value || selected.value!==inline?.value || quantity!==Number(inline?.dataset.quantity || 1))){
     city.dispatchEvent(new CustomEvent('posloker:wizard-choice',{detail:{option:option,packageId:selected.value,quantity:quantity}}));
@@ -555,9 +556,8 @@ document.addEventListener('DOMContentLoaded', function () {
   wizard.querySelectorAll('input').forEach(function(input){input.addEventListener('change',update);});update();
   wizard.scrollTop=0;back.focus({preventScroll:true});
  }
- var wizardCity;
  function search() {
-  wizardCity = null;
+  wizard.onclose = null;
   shell('Pilih kota tujuan iklan');
   var hint=document.createElement('p');hint.textContent='Ketik nama kota, lalu pilih hasil pencarian untuk melihat paket dan checkout.';wizard.appendChild(hint);
   var input=document.createElement('input');input.type='search';input.placeholder='Ketik nama kota lokasi';input.setAttribute('aria-label','Cari kota tujuan');input.autocomplete='off';wizard.appendChild(input);
@@ -584,13 +584,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if(url.origin===location.origin && url.hash==='#pilih-paket'){
    event.preventDefault();
    if(link.dataset.posting){
-    if(link.dataset.posting===poslokerData.service)return;
-    var selected=wizard.querySelector('input:checked');
     changeService(link.dataset.posting);
-    if(wizard.open && wizardCity){
-     packages(wizardCity,selected);
-     wizard.querySelector('[aria-current]').focus({preventScroll:true});
-    }
     return;
    }
    if(link.dataset.orderService) changeService(link.dataset.orderService);

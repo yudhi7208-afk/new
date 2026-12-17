@@ -34,7 +34,6 @@
 .pl-services a[aria-current] { color: white; background: #075bb8; }
 .pl-services a:focus-visible { outline: 3px solid #e99810; outline-offset: 2px; }
 .city-pricing .pl-services { max-width: 540px; margin-bottom: 22px; }
-#pl-order-wizard .pl-services { clear: both; margin-bottom: 6px; }
 .pl-story-choice {
   padding: 15px;
   border: 1px solid #bed2eb;
