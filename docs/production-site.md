@@ -16,18 +16,26 @@ operator sebelum nameserver dipindahkan. Kedua binding dan endpoint
 sertifikat HTTPS tetap diperiksa sesudah zona diaktifkan; DNS zona pending
 belum membuktikan domain dapat melayani pelanggan.
 
-Publikasi mengikuti nilai `commerce_settings.mode` yang sama dengan checkout:
+Halaman HTML mengikuti `commerce_settings.mode`. Publikasi robots dan sitemap
+ditentukan oleh konfigurasi deploy, tanpa membaca database. Hanya origin
+`https://posloker.my.id` dengan `PUBLIC_CRAWL_ORIGIN` bernilai persis sama
+yang menyajikan metadata publik. Untuk kembali ke pratinjau di apex, hapus
+variabel itu dan deploy sebelum mengalihkan mode checkout ke `preview`.
+Mengubah mode checkout saja tidak menonaktifkan metadata publik.
 
 | Origin dan mode | Halaman publik | robots dan sitemap |
 | --- | --- | --- |
-| HTTPS apex, `live` | `index, follow`; banner simulasi dihapus | robots mengizinkan publik, membatasi jalur privat, serta menunjuk sitemap 51 halaman |
-| HTTPS apex, `preview` | `noindex, nofollow`; banner simulasi tampil | seluruh crawling ditolak; sitemap 404 |
+| HTTPS apex, `live` dengan variabel produksi | `index, follow`; banner simulasi dihapus | robots mengizinkan publik, membatasi jalur privat, serta menunjuk sitemap 51 halaman |
+| HTTPS apex, `preview` tanpa variabel produksi | `noindex, nofollow`; banner simulasi tampil | seluruh crawling ditolak; sitemap 404 |
 | workers.dev, mode apa pun | selalu `noindex, nofollow`; banner simulasi hanya saat `preview` | seluruh crawling ditolak; sitemap 404 |
 
 Canonical, Open Graph URL dan data terstruktur tetap memakai apex. Admin,
 API, checkout, ringkasan dan berkas privat selalu tanpa indeks/cache privat.
 Pengaturan mode yang tidak valid atau tidak tersedia menghasilkan 503
-tanpa membuka pengindeksan. Aset statis tetap memakai `_headers` noindex.
+pada HTML tanpa membuka pengindeksan. Aset statis tetap memakai `_headers`
+noindex. Respons publik `/robots.txt`, `/sitemap.xml` dan alias lama
+`/wp-sitemap.xml` tidak mengirim `X-Robots-Tag` dan mendukung validasi ETag.
+Daftar URL berasal dari `PAGE_DEFAULTS`, bukan data pelanggan.
 Endpoint Workers tetap menerima checkout nyata ketika mode `live` agar
 tautan handover dan ringkasan lama di hostname itu tidak putus. Cookie
 checkout/admin tetap khusus hostname; pemilik masuk kembali di domain resmi.

@@ -15,7 +15,8 @@ assert.equal(process.argv.length, 2, 'This isolated test accepts no target or da
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bundled = await build({ absWorkingDir: root, entryPoints: ['src/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent', define: { 'Date.now': 'syntheticTestTime' } });
 // Only this isolated test bundle has a controllable clock; there is no production override.
-const runtime = at => new Miniflare(convertV4MiniflareOptions({
+const runtime = (at, bindings = {}) => new Miniflare(convertV4MiniflareOptions({
+  bindings,
   modules: true, script: 'const syntheticTestTime = () => ' + at + ';\n' + bundled.outputFiles[0].text, compatibilityDate: '2026-10-30',
   d1Databases: ['CUSTOMER_DB'], r2Buckets: ['CUSTOMER_FILES'],
   assets: { directory: fileURLToPath(new URL('../public/', import.meta.url)), binding: 'ASSETS', run_worker_first: true, routerConfig: { has_user_worker: true } },
@@ -105,10 +106,10 @@ for (const [at, active] of [[promoStart - 1, false], [promoStart, true], [promoE
   } finally { await fixture.dispose(); }
 }
 
-const mf = runtime(promoEnd);
-const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+const staging = runtime(promoEnd);
 try {
-  const setMode = await seed(mf);
+  await seed(staging);
+  const fetch = (origin, path) => staging.dispatchFetch(origin + path, { redirect: 'manual' });
   for (const origin of [primary, preview]) {
     const response = await fetch(origin, '/');
     assert.equal(response.status, 200, 'Preview home must render: ' + await response.clone().text());
@@ -119,8 +120,46 @@ try {
     assert.match(html, /<aside class="migration-preview"/);
     assert.ok(html.includes('/assets/preview.css'));
     assert.match(await (await fetch(origin, '/robots.txt')).text(), /^User-agent: \*\nDisallow: \/\n$/);
-    assert.equal((await fetch(origin, '/sitemap.xml')).status, 404);
+    for (const path of ['/sitemap.xml', '/wp-sitemap.xml']) {
+      const hidden = await fetch(origin, path);
+      assert.equal(hidden.status, 404);
+      checkNoIndex(hidden);
+    }
   }
+} finally { await staging.dispose(); }
+
+const { PUBLIC_CRAWL_ORIGIN } = JSON.parse(await readFile(root + 'wrangler.jsonc', 'utf8')).vars;
+assert.equal(PUBLIC_CRAWL_ORIGIN, primary);
+const mf = runtime(promoEnd, { PUBLIC_CRAWL_ORIGIN });
+const fetch = (origin, path, init = {}) => mf.dispatchFetch(origin + path, { redirect: 'manual', ...init });
+try {
+  // Before any database tables exist, only the public manifest is needed.
+  const staticBodies = new Map();
+  for (const path of ['/robots.txt', '/sitemap.xml', '/wp-sitemap.xml']) {
+    const response = await fetch(primary, path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.has('X-Robots-Tag'), false);
+    assert.equal(response.headers.has('Set-Cookie'), false);
+    assert.match(response.headers.get('Cache-Control'), /^public, max-age=0, must-revalidate$/);
+    const etag = response.headers.get('ETag');
+    assert.match(etag, /^W\/"[a-f0-9]{64}"$/);
+    staticBodies.set(path, await response.text());
+    for (const method of ['GET', 'HEAD']) {
+      const fresh = await fetch(primary, path, { method, headers: { 'If-None-Match': '"old", ' + etag } });
+      assert.equal(fresh.status, 304);
+      assert.equal(fresh.headers.get('ETag'), etag);
+      assert.equal(await fresh.text(), '');
+      const stale = await fetch(primary, path, { method, headers: { 'If-None-Match': '"old"' } });
+      assert.equal(stale.status, 200);
+      assert.equal(await stale.text(), method === 'HEAD' ? '' : staticBodies.get(path));
+    }
+    const hidden = await fetch(preview, path, { headers: { 'If-None-Match': etag } });
+    assert.equal(hidden.status, path === '/robots.txt' ? 200 : 404);
+    checkNoIndex(hidden);
+    assert.doesNotMatch(await hidden.text(), /<loc>|Sitemap:/);
+  }
+  assert.equal(staticBodies.get('/sitemap.xml'), staticBodies.get('/wp-sitemap.xml'));
+  const setMode = await seed(mf);
   await setMode('live');
   for (const page of PAGE_DEFAULTS) {
     const response = await fetch(primary, page.path);
@@ -310,7 +349,7 @@ try {
       assert.ok(!(await rejected.text()).includes('synthetic-never-forward'));
     }
   }
-  for (const path of ['/robots.txt', '/sitemap.xml']) {
+  for (const path of staticBodies.keys()) {
     const head = await fetch(primary, path, { method: 'HEAD' }); assert.equal(head.status, 200); assert.equal(await head.text(), '');
     const post = await fetch(primary, path, { method: 'POST' }); assert.equal(post.status, 405); assert.ok(!post.headers.has('Location'));
   }
@@ -320,8 +359,12 @@ try {
   const smoke = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('./test-readiness-http.mjs', import.meta.url)), '--origin', localOrigin, '--expect-mode', 'live'], { cwd: root, timeout: 60000, maxBuffer: 10000 });
   assert.match(smoke.stdout, /Readiness HTTP checks passed: 51\/51/);
   await setMode('invalid');
-  for (const path of ['/', '/robots.txt', '/sitemap.xml']) {
-    const failed = await fetch(primary, path); assert.equal(failed.status, 503); checkNoIndex(failed);
+  const failed = await fetch(primary, '/');
+  assert.equal(failed.status, 503); checkNoIndex(failed);
+  for (const [path, body] of staticBodies) {
+    const response = await fetch(primary, path);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), body);
   }
   console.log('Isolated production-site checks passed: 51 live primary pages, canonical/robots/sitemap, preview noindex, private routes, both-origin live checkout, safe www redirects/mutation rejection and fail-closed mode.');
 } finally { await mf.dispose(); }

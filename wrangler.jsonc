@@ -4,7 +4,10 @@
   "main": "src/worker.mjs",
   "compatibility_date": "2026-10-30",
   "workers_dev": true,
-  "vars": { "POSI_NOTICE_ENABLED": "false" },
+  "vars": {
+    "POSI_NOTICE_ENABLED": "false",
+    "PUBLIC_CRAWL_ORIGIN": "https://posloker.my.id"
+  },
   "routes": [
     { "pattern": "posloker.my.id", "custom_domain": true },
     { "pattern": "www.posloker.my.id", "custom_domain": true }

@@ -182,7 +182,7 @@ async function run() {
 
   phase = 'robots and sitemap publication';
   const robotsResponse = await request('/robots.txt');
-  check(robotsResponse.status === 200 && robotsResponse.headers.get('Cache-Control')?.includes('no-store'), 'Robots policy must be served dynamically without cache.');
+  check(robotsResponse.status === 200 && robotsResponse.headers.get('Cache-Control')?.includes(expectedIndex ? 'must-revalidate' : 'no-store'), 'Invalid robots policy response or cache control.');
   const robotsText = await robotsResponse.text();
   if (expectedIndex) {
     check(/^User-agent: \*\nAllow: \/\n/.test(robotsText) && robotsText.includes('Sitemap: https://posloker.my.id/sitemap.xml\n'), 'The live primary robots policy must publish the canonical sitemap.');
@@ -190,6 +190,10 @@ async function run() {
   const sitemapResponse = await request('/sitemap.xml');
   check(sitemapResponse.status === (expectedIndex ? 200 : 404), 'The sitemap must be published only on the live primary origin.');
   if (expectedIndex) {
+    for (const file of [robotsResponse, sitemapResponse]) {
+      check(!file.headers.has('X-Robots-Tag') && file.headers.has('ETag'), 'Public metadata must allow crawling and support revalidation.');
+    }
+    check(/^application\/xml\b/i.test(sitemapResponse.headers.get('Content-Type')), 'Expected an XML sitemap.');
     const locations = [...(await sitemapResponse.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
     check(equal([...locations].sort(), manifest.pages.map(path => 'https://posloker.my.id' + path).sort()), 'The canonical sitemap must contain exactly the known public pages.');
   }
