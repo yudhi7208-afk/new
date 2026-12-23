@@ -12,8 +12,10 @@
   var status = dialog.querySelector('.pl-promo-status');
   var toggle = dialog.querySelector('.pl-promo-toggle');
   var reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  var saveData = navigator.connection?.saveData;
-  var autoplay = !reducedMotion?.matches && !saveData;
+  var connection = navigator.connection;
+  var compact = window.matchMedia?.('(max-width: 767px)')?.matches || connection?.saveData ||
+    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) || (connection?.downlink > 0 && connection.downlink <= 2);
+  var autoplay = !reducedMotion?.matches && !connection?.saveData;
   var rotationTimer;
   var loadingTimer;
   var hovered = false;
@@ -21,7 +23,7 @@
   var attempted = false;
   var awaitingFirst = false;
   var active = 0;
-  var pendingStep = 0;
+  var pending = null;
   var gesture = null;
   var lastSwipe = 0;
 
@@ -38,6 +40,7 @@
       if (awaitingFirst) loadSlide(image);
       return;
     }
+    cancelPending();
     var current = ready(slides[active]) ? active : slides.findIndex(ready);
     if (current === -1) { dialog.close(); return; }
     showSlide(current);
@@ -56,10 +59,15 @@
   function loadSlide(slide) {
     if (slide.hasAttribute('src')) return;
     var preload = slide === image && document.getElementById('pl-promo-preload');
+    var hasSizes = slide.dataset.dailyPromo !== undefined || slide.dataset.service === 'les-privat' || slide.dataset.src.endsWith('promo-story-6k.webp');
+    if (compact && hasSizes) {
+      slide.src = slide.dataset.src.slice(0, -5) + '-640.webp';
+      return;
+    }
     if (preload && preload.imageSrcset && preload.getAttribute('href') === slide.dataset.src) {
       slide.sizes = preload.imageSizes;
       slide.srcset = preload.imageSrcset;
-    } else if (slide.dataset.dailyPromo !== undefined || slide.dataset.service === 'les-privat' || slide.dataset.src.endsWith('promo-story-6k.webp')) {
+    } else if (hasSizes) {
       var base = slide.dataset.src.slice(0, -5);
       slide.sizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
       slide.srcset = base + '-640.webp 640w, ' + base + '-720.webp 720w, ' + slide.dataset.src + ' 896w';
@@ -104,36 +112,34 @@
     clearTimeout(rotationTimer);
     clearTimeout(loadingTimer);
     rotationTimer = undefined;
+    if (!pending?.manual) cancelPending();
   }
 
   function canRotate() {
-    return dialog.open && autoplay && !document.hidden && !gesture && !hovered;
+    return dialog.open && autoplay && !document.hidden && !gesture && !hovered && !pending?.manual;
+  }
+
+  function prefetch() {
+    if (!canRotate()) return;
+    var available = 0;
+    for (var step = 1; step < slides.length && available < (compact ? 1 : 2); step++) {
+      var upcoming = slides[(active + step) % slides.length];
+      if (upcoming.hasAttribute('src') && upcoming.complete && !ready(upcoming)) continue;
+      upcoming.fetchPriority = 'low';
+      loadSlide(upcoming);
+      available++;
+    }
   }
 
   function queueRotation() {
     stopRotation();
     if (!canRotate()) return;
-    // Fetch just the next poster and one fallback while the current one shows.
-    // A manual swipe still requests all remaining posters immediately.
-    loadingTimer = setTimeout(function () {
-      if (!canRotate()) return;
-      var available = 0;
-      for (var step = 1; step < slides.length && available < 2; step++) {
-        var upcoming = slides[(active + step) % slides.length];
-        if (upcoming.hasAttribute('src') && upcoming.complete && !ready(upcoming)) continue;
-        upcoming.fetchPriority = 'low';
-        loadSlide(upcoming);
-        available++;
-      }
-    }, 1000);
+    loadingTimer = setTimeout(prefetch, 1000);
     rotationTimer = setTimeout(function () {
       rotationTimer = undefined;
       if (!canRotate()) return;
-      var next = nextReady(1);
-      if (next === -1) {
-        slides.forEach(loadSlide); // If both candidates failed, race the rest.
-        return;
-      }
+      var next = compact ? -1 : nextReady(1);
+      if (next === -1) return advance(1, false, 1);
       showSlide(next);
       queueRotation();
     }, 4000);
@@ -145,18 +151,41 @@
     status.setAttribute('aria-live', autoplay ? 'off' : 'polite');
   }
 
+  function cancelPending() {
+    if (pending) clearTimeout(pending.timer);
+    pending = null;
+  }
+
+  // Once a transition is due, keep the current poster and CTA until its exact
+  // replacement loads. A failure or stall tries one more in the same direction.
+  function advance(step, manual, offset) {
+    cancelPending();
+    if (!dialog.open || (!manual && !canRotate())) return;
+    for (; offset < slides.length; offset++) {
+      var index = (active + step * offset + slides.length) % slides.length;
+      var slide = slides[index];
+      if (ready(slide)) {
+        showSlide(index);
+        queueRotation();
+        return;
+      }
+      if (slide.hasAttribute('src') && slide.complete) continue;
+      slide.fetchPriority = manual ? 'high' : 'low';
+      pending = { slide: slide, manual: manual, step: step, offset: offset,
+        timer: setTimeout(function () { advance(step, manual, offset + 1); }, 5000) };
+      loadSlide(slide);
+      return;
+    }
+    // All alternatives failed or timed out. A delayed load can restart autoplay.
+  }
+
   function navigate(step) {
-    // With autoplay disabled, start loading alternatives on the first manual action.
-    slides.forEach(loadSlide);
-    var index = nextReady(step);
-    pendingStep = index === -1 ? step : 0;
-    if (index !== -1) showSlide(index);
-    queueRotation();
+    stopRotation();
+    advance(step, true, 1);
   }
 
   toggle.addEventListener('click', function () {
     autoplay = !autoplay;
-    if (autoplay) slides.forEach(loadSlide);
     renderToggle();
     queueRotation();
   });
@@ -169,12 +198,20 @@
   slides.forEach(function (slide) {
     slide.addEventListener('load', function () {
       if (!dialog.open) return;
-      if (pendingStep) navigate(pendingStep);
-      else if (rotationTimer === undefined) queueRotation();
+      if (pending?.slide === slide) {
+        cancelPending();
+        showSlide(slides.indexOf(slide));
+        queueRotation();
+      } else if (!pending && rotationTimer === undefined) queueRotation();
+    });
+    slide.addEventListener('error', function () {
+      if (!dialog.open) return;
+      if (pending?.slide === slide) advance(pending.step, pending.manual, pending.offset + 1);
+      else if (!pending && rotationTimer !== undefined) prefetch();
     });
   });
   document.addEventListener('visibilitychange', queueRotation);
-  dialog.addEventListener('close', function () { stopRotation(); clearTimeout(loadingTimer); });
+  dialog.addEventListener('close', function () { stopRotation(); cancelPending(); });
   close.addEventListener('click', function () { dialog.close(); });
   dialog.querySelector('.pl-promo-prev').addEventListener('click', function () { navigate(-1); });
   dialog.querySelector('.pl-promo-next').addEventListener('click', function () { navigate(1); });
@@ -260,14 +297,22 @@
       renderToggle();
       queueRotation();
     }
-    // Give the lead poster priority. After a failure or 5s, race all remaining
-    // posters; a late lead poster can still join subsequent rotations.
-    function tryOpen() {
+    // Start one fallback per failure or timeout. Late posters are still eligible.
+    var candidate = image;
+    function tryOpen(event) {
       if (!awaitingFirst) return;
-      if (ready(image)) return finish(0);
-      slides.forEach(loadSlide);
       var index = slides.findIndex(ready);
-      if (index !== -1 || slides.every(function (slide) { return slide.complete; })) finish(index);
+      if (index !== -1) return finish(index);
+      var next = slides.find(function (slide) { return !slide.hasAttribute('src'); });
+      if (!next) {
+        if (slides.every(function (slide) { return slide.complete; })) finish(-1);
+        return;
+      }
+      if (event && event.target !== candidate && slides.includes(candidate)) return;
+      candidate = next;
+      clearTimeout(timer);
+      timer = setTimeout(tryOpen, 5000);
+      loadSlide(candidate);
     }
     var timer = setTimeout(tryOpen, 5000);
     slides.forEach(function (slide) {

@@ -36,11 +36,11 @@ function checkPromoPreload(html, firstPoster, daily = false) {
   const script = new Script(early[1]);
   const dailyUntil = early[0].match(/\bdata-daily-until="(\d+)"/)?.[1];
   assert.equal(dailyUntil, daily ? String(promoEnd) : undefined);
-  function hints(time, url = '/', session = {}, local = {}) {
+  function hints(time, url = '/', session = {}, local = {}, device = {}) {
     const links = [];
     class HTMLDialogElement { showModal() {} }
     script.runInNewContext({
-      window: { HTMLDialogElement }, HTMLDialogElement, location: new URL(url, primary), URLSearchParams,
+      window: { HTMLDialogElement, ...device }, HTMLDialogElement, location: new URL(url, primary), URLSearchParams,
       Date: { now: () => Date.parse((daily ? '2026-12-20T' : '2027-01-01T') + time + ':00+07:00') },
       sessionStorage: { getItem: key => session[key] ?? null }, localStorage: { getItem: key => local[key] ?? null },
       document: { currentScript: { dataset: { dailyUntil } }, createElement: tag => ({ tag }), head: { appendChild: link => links.push(link) } },
@@ -52,6 +52,17 @@ function checkPromoPreload(html, firstPoster, daily = false) {
   const hint = links[0];
   assert.deepEqual([hint.tag, hint.rel, hint.as, hint.fetchPriority, hint.href], ['link', 'preload', 'image', 'high', firstPoster]);
   assert.ok(hint.imageSizes);
+  for (const device of [
+    { matchMedia: query => ({ matches: query === '(max-width: 767px)' }) },
+    { navigator: { connection: { downlink: 2 } } },
+    { navigator: { connection: { effectiveType: '3g' } } },
+    { navigator: { connection: { saveData: true } } },
+  ]) {
+    const compact = hints('12:00', '/', {}, {}, device);
+    assert.equal(compact.length, 1);
+    assert.equal(compact[0].href, firstPoster.replace('.webp', '-640.webp'));
+    assert.ok(!compact[0].imageSrcset);
+  }
   assert.deepEqual(hint.imageSrcset.split(',').map(item => item.trim().split(/\s+/)[0]),
     [firstPoster.replace('.webp', '-640.webp'), firstPoster.replace('.webp', '-720.webp'), firstPoster]);
   assert.equal(hints('20:57').length, 1);
@@ -211,6 +222,8 @@ try {
       assert.match(html, /id="posloker-main-js"[^>]*defer/);
       assert.match(html, /var poslokerData = .*"pricing":\{"default":\[\{"id":"contoh"/);
       assert.match(html, /var poslokerPayment = .*"pricing":\{\}/);
+      assert.ok(html.includes('<source media="(max-width: 480px)" srcset="/assets/web/hero-480.webp">'));
+      assert.ok(html.includes('<source media="(max-width: 767px)" srcset="/assets/web/hero-800.webp">'));
       assert.match(html, /<img\b[^>]*srcset="[^"]*hero-480\.webp 480w[^"]*hero-800\.webp 800w/);
       const posters = [...html.matchAll(/<img\b[^>]*data-src="(\/assets\/web\/promo-[^"]+)"[^>]*>/g)];
       assert.deepEqual(posters.map(match => match[1]), promoSlides);
@@ -234,6 +247,9 @@ try {
       }
     }
     if (page.path.startsWith('/area/') && page.path !== '/area/') {
+      const mobileCover = html.match(/--location-mobile:url\('([^']+)'\)/)?.[1];
+      assert.match(mobileCover || '', /^\/assets\/web\/(?:cities\/[\w-]+-560|hero-480)\.webp$/, page.path);
+      assert.equal((await fetch(primary, mobileCover, { method: 'HEAD' })).status, 200, mobileCover);
       assert.match(html, /<section class="city-pricing" id="paket-kota"/);
       assert.ok(html.includes('data-package-id="contoh" data-unit-price="10000"'), page.path);
       assert.deepEqual([...html.matchAll(/data-package-id="(story-\d+x)"/g)].map(m => m[1]),

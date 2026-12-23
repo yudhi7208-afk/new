@@ -24,9 +24,16 @@
   link.fetchPriority = 'high';
   var poster = Number(document.currentScript.dataset.dailyUntil) > Date.now()
     ? '/assets/web/promo-diskon-harian' : '/assets/web/promo-les-privat';
-  link.href = poster + '.webp';
-  link.imageSrcset = poster + '-640.webp 640w, ' + poster + '-720.webp 720w, ' + link.href + ' 896w';
-  link.imageSizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
+  var connection = window.navigator?.connection;
+  var compact = window.matchMedia?.('(max-width: 767px)')?.matches || connection?.saveData ||
+    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) || (connection?.downlink > 0 && connection.downlink <= 2);
+  if (compact) {
+    link.href = poster + '-640.webp';
+  } else {
+    link.href = poster + '.webp';
+    link.imageSrcset = poster + '-640.webp 640w, ' + poster + '-720.webp 720w, ' + link.href + ' 896w';
+    link.imageSizes = 'min(calc(94vw - 24px), 48.8vh, 454px)';
+  }
   document.head.appendChild(link);
 }());
 </script>
@@ -99,10 +106,14 @@
 			</div>
             <style>.hero .hero-photo{position:relative;align-self:center;width:100%;margin:0;overflow:hidden;border-radius:28px;border:6px solid #fff;box-shadow:0 24px 60px #0b3c7226;aspect-ratio:6/5;background:#eaf3ff}.hero-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 45%}.hero-photo figcaption{position:absolute;bottom:14px;left:14px;padding:5px 9px;border-radius:6px;background:#ffffffde;color:#17365b;font-size:11px}@media(max-width:767px){.hero .hero-photo{aspect-ratio:16/10;border-width:4px;border-radius:20px;max-width:580px;margin:8px auto 0}}</style>
             <figure class="hero-photo">
+              <picture style="display:block;width:100%;height:100%">
+                <source media="(max-width: 480px)" srcset="/assets/web/hero-480.webp">
+                <source media="(max-width: 767px)" srcset="/assets/web/hero-800.webp">
                 <img src="/wp-content/uploads/2026/10/posloker-hero-rekrutmen-web.webp"
                      srcset="/assets/web/hero-480.webp 480w, /assets/web/hero-800.webp 800w, /wp-content/uploads/2026/10/posloker-hero-rekrutmen-web.webp 1600w"
                      sizes="(max-width: 600px) calc(100vw - 28px), (max-width: 767px) 580px, (max-width: 860px) calc(100vw - 40px), min(48vw, 550px)"
                      alt="Ilustrasi profesional rekrutmen Indonesia menyiapkan publikasi lowongan melalui laptop" width="1600" height="900" loading="eager" decoding="async">
+              </picture>
 
             </figure>
 		</div>
@@ -706,7 +717,7 @@ var poslokerData = {"whatsapp":"6285785600586","paymentUrl":"https://posloker.my
  </div>
  <a href="/?service=les-privat#pilih-paket" data-order-service="les-privat" class="pl-promo-cta">Lihat Paket Promosi Les Privat →</a>
 </dialog>
-<script src="/assets/promo/homepage.js?v=10" defer></script>
+<script src="/assets/promo/homepage.js?v=11" defer></script>
 <!-- /posloker-homepage-promo-v3 -->
 </body>
 </html>

@@ -53,7 +53,8 @@ const cityImage = /\/images\/cities\/([a-z-]+)\.(?:jpg|png)$/;
 function cityImagePath(path, size) {
   const slug = cityImage.exec(path)?.[1];
   if (slug) return '/assets/web/cities/' + slug + '-' + size + '.webp';
-  return path.endsWith('/city-placeholder.svg') ? hero : path;
+  if (path.endsWith('/city-placeholder.svg')) return size === 560 ? '/assets/web/hero-480.webp' : hero;
+  return path;
 }
 
 function contactList(site) {
@@ -105,7 +106,7 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
   const rewriter = new HTMLRewriter()
     .on('.brand img', brandImage('posloker.svg'))
     .on('.footer-brand img', brandImage('posloker-light.svg'))
-    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=mobile-1') })
+    .on('link#posloker-style-css', { element: el => el.setAttribute('href', '/wp-content/themes/posloker-premium/assets/css/main.css?v=mobile-2') })
     .on('link[rel="icon"][sizes="32x32"]', { element: el => el.setAttribute('href', '/assets/brand/icon-32.png') })
     .on('link[rel="icon"][sizes="192x192"]', { element: el => el.setAttribute('href', '/assets/brand/icon-192.png') })
     .on('link[rel="apple-touch-icon"]', { element: el => el.setAttribute('href', '/assets/brand/apple-touch-icon.png') })
@@ -143,7 +144,8 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
     } })
     .on('.location-hero', { element(el) {
       const style = el.getAttribute('style') || '';
-      el.setAttribute('style', style.replace(/url\('([^']+)'\)/, (_, src) => "url('" + cityImagePath(src, 1280) + "')"));
+      el.setAttribute('style', style.replace(/--location-image:url\('([^']+)'\)/, (_, src) =>
+        "--location-image:url('" + cityImagePath(src, 1280) + "');--location-mobile:url('" + cityImagePath(src, 560) + "')"));
     } })
     .on('.site-footer', { element: el => el.append(visitorLinks, { html: true }) })
     .on('meta[name="robots"]', { element: el => el.setAttribute('content', index ? 'index, follow' : 'noindex, nofollow') })
