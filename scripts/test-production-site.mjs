@@ -190,9 +190,12 @@ try {
       assert.ok(head.includes('name="twitter:image" content="' + brandIcon + '"'), page.path);
     }
     assert.ok(html.includes('href="/privasi/"'));
+    assert.match(head, /<script\b(?=[^>]*\sdefer\b)[^>]*\ssrc="\/checkout\/preview-links\.js\?v=services-1"/, page.path);
+    for (const [tag] of html.matchAll(/<script\b[^>]*\sid="posloker-payment-js"[^>]*>/g)) {
+      assert.match(tag, /\sdefer\b/, page.path + ' must keep payment setup after link handling');
+    }
     if (page.path !== '/area/') {
       assert.ok(html.includes('href="/assets/story-picker.css?v=daily-1"'), page.path);
-      assert.ok(html.includes('src="/checkout/preview-links.js?v=services-1"'), page.path);
       assert.match(html, /data-posting="loker"[^>]*aria-current="true">Posting Loker Guru/);
       assert.match(html, /data-posting="les-privat"[^>]*>Promosi Les Privat/);
       const picker = html.indexOf('src="/assets/story-picker.js?v=daily-1"');
@@ -203,7 +206,6 @@ try {
       checkPromoPreload(html, promoSlides[0]);
       assert.ok(html.includes('pl-w-title pl-w-service'));
       assert.ok(!html.includes('serviceNav.cloneNode'), 'Do not duplicate the service switch inside the order dialog.');
-      assert.match(html, /<script\b(?=[^>]*\bdefer\b)[^>]*src="\/checkout\/preview-links\.js\b/);
       assert.ok(!html.includes('/posloker-payment/assets/frontend.css'));
       assert.ok(!html.includes('/posloker-payment/assets/frontend.js'));
       assert.match(html, /id="posloker-main-js"[^>]*defer/);

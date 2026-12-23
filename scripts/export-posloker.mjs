@@ -99,7 +99,7 @@ function transform(html, pathname) {
   if (/<form\b[^>]*(?:method=["']post["']|action=["'][^"']*admin-post)/i.test(html)) {
     throw new Error('A backend form must not be exported: ' + pathname);
   }
-  html = html.replace('</head>', '<link rel="stylesheet" href="/assets/preview.css">\n<script src="/checkout/preview-links.js"></script>\n</head>');
+  html = html.replace('</head>', '<link rel="stylesheet" href="/assets/preview.css">\n<script defer src="/checkout/preview-links.js"></script>\n</head>');
   html = html.replace(/(<body\b[^>]*>)/i, '$1\n<aside class="migration-preview" aria-label="Informasi pratinjau">' +
     '<strong>Pratinjau PosLoker</strong><span>Checkout Cloudflare hanya simulasi. Jangan transfer uang. ' +
     '<a href="https://posloker.my.id/">Website utama tetap beroperasi</a>.</span></aside>');

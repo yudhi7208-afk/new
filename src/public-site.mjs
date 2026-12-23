@@ -124,6 +124,8 @@ export function rewritePublicHtml(asset, page, content, settings, { index = fals
     } })
     .on('script[src="/checkout/preview-links.js"],script#posloker-payment-js', { element(el) {
       const src = el.getAttribute('src');
+      // Keep navigation before payment setup without blocking the initial HTML.
+      el.setAttribute('defer', '');
       if (src && !src.includes('?')) el.setAttribute('src', src + '?v=services-1');
     } })
     .on('script#posloker-main-js', { element(el) {
