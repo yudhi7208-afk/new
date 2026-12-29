@@ -26,8 +26,10 @@ async function sendOrderEmail(apiKey, recipient, order) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let status;
     try {
+      // This Worker's compatibility date rejects redirect: 'error' before dispatch.
+      // Never forward the bearer token; treat the returned 3xx as a failed send.
       const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST', redirect: 'error', headers, body, signal: AbortSignal.timeout(6000),
+        method: 'POST', redirect: 'manual', headers, body, signal: AbortSignal.timeout(6000),
       });
       status = response.status;
       await response.body?.cancel();

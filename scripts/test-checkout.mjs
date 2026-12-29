@@ -249,6 +249,7 @@ async function testOrderNotifications() {
     const [mail] = requests, body = await mail.json(), { order } = saved;
     assert.equal(mail.method, 'POST');
     assert.equal(mail.url, 'https://api.resend.com/emails');
+    assert.equal(mail.redirect, 'manual', 'Use a Workers-compatible mode that never follows redirects');
     assert.equal(mail.headers.get('Authorization'), 'Bearer ' + config.RESEND_API_KEY);
     assert.ok(mail.headers.get('Idempotency-Key')?.includes(order.id));
     assert.deepEqual(body.to, [config.ORDER_NOTIFICATION_TO]);
