@@ -3,6 +3,7 @@ import { withStoryPackages } from './story-packages.mjs';
 import { tutoring as tutoringService } from './posting-services.mjs';
 import { dailyPrice } from './daily-discount.mjs';
 import { invoiceResponse } from './invoice.mjs';
+import { notifyNewOrder } from './order-notification.mjs';
 
 // Public checkout contains no source customer data or runtime settings.
 const COOKIE = '__Host-posloker-checkout';
@@ -316,13 +317,16 @@ function quoteUploadLimits(quote) {
 function receiptOrder(order) {
   return { id: order.id, orderNumber: order.order_number, status: order.status, city: order.city, packageName: order.package_name, amount: order.amount, isTest: Boolean(order.is_test) };
 }
-function whatsappUrl(order, payout) {
+function adminOrderUrl(id) {
   const adminLink = new URL('/admin/', ADMIN_ORIGIN);
-  adminLink.searchParams.set('order', order.id);
+  adminLink.searchParams.set('order', id);
+  return adminLink.href;
+}
+function whatsappUrl(order, payout) {
   const message = [order.is_test ? 'SIMULASI POSLOKER — jangan transfer.' : 'Konfirmasi pesanan PosLoker.',
     'Pesanan: ' + order.order_number, 'Nama: ' + order.customer_name,
     'Kota: ' + order.city, 'Paket: ' + order.package_name,
-    'Total: Rp' + order.amount.toLocaleString('id-ID'), 'Detil pesanan di link berikut : ' + adminLink.href,
+    'Total: Rp' + order.amount.toLocaleString('id-ID'), 'Detil pesanan di link berikut : ' + adminOrderUrl(order.id),
     'Mohon di Cek. Terima kasih.'].join('\n');
   return 'https://wa.me/' + payout.whatsapp + '?text=' + encodeURIComponent(message);
 }
@@ -365,7 +369,7 @@ async function removeOwnUploads(env, keys) {
   for (const key of keys) { try { await env.CUSTOMER_FILES.delete(key); } catch { complete = false; } }
   return complete;
 }
-async function submit(request, env, db, session, settings) {
+async function submit(request, env, db, session, settings, ctx) {
   await rate(request, db, 'submit', 5, 50);
   const form = await readForm(request);
   const allowed = ['quoteId','csrfToken','idempotencyKey','customerName','whatsapp','email','adText','caption','notes','proof','materials','video','consent','promoEmail','website'];
@@ -408,6 +412,19 @@ async function submit(request, env, db, session, settings) {
     if (concurrent) throw new HttpError(409, 'Pesanan sedang disimpan. Tunggu sebentar lalu coba kembali.');
     throw new HttpError(410, 'Sesi pesanan berakhir. Pilih paket kembali.');
   }
+  const localDate = jakartaDate(timestamp), month = localDate.slice(0,7).replace('-','');
+  const number = (quote.is_test ? 'CF-TEST-' : 'CF-') + month + '-' + orderId.slice(3,19).toUpperCase();
+  // Only the original writer reaches this point. Retries and receipt/PDF reads
+  // return above or use receipt() directly, without issuing a second alert.
+  function committedReceipt() {
+    if (!settings.preview && !quote.is_test) {
+      notifyNewOrder(env, ctx, {
+        id: orderId, number, localDate, city: quote.city, packageName: quote.package_name,
+        amount: quote.amount, adminUrl: adminOrderUrl(orderId),
+      });
+    }
+    return receipt(request, env, db, session, orderId);
+  }
   const uploaded = []; let persistenceAttempted = false;
   try {
     for (const file of files) {
@@ -416,8 +433,6 @@ async function submit(request, env, db, session, settings) {
       uploaded.push(file.key);
       await env.CUSTOMER_FILES.put(file.key, file.bytes, { httpMetadata: { contentType: file.mime }, customMetadata: { sha256: file.sha256 } });
     }
-    const localDate = jakartaDate(timestamp), month = localDate.slice(0,7).replace('-','');
-    const number = (quote.is_test ? 'CF-TEST-' : 'CF-') + month + '-' + orderId.slice(3,19).toUpperCase();
     const statements = [db.prepare(`INSERT INTO commerce_orders(id,order_number,quote_id,session_hash,idempotency_key,customer_name,whatsapp,email,city,package_id,package_name,features_json,base_amount,unique_code,amount,ad_text,caption,notes,status,post_status,ordered_at_local,created_at,revision,admin_note,updated_at,is_test,receipt_token_hash)
       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','publish',?,?,0,'',?,?,? FROM checkout_quotes
       WHERE id=? AND session_hash=? AND expires_at>? AND consumed_at IS NULL AND EXISTS(SELECT 1 FROM checkout_submissions WHERE claim_id=? AND state='processing') RETURNING id`)
@@ -433,14 +448,14 @@ async function submit(request, env, db, session, settings) {
     persistenceAttempted = true;
     const saved = await db.batch(statements);
     if (rows(saved[0])[0]?.id !== orderId || saved.at(-1)?.meta?.changes !== 1) throw new HttpError(410, 'Sesi pesanan berakhir sebelum tersimpan. Pilih paket kembali.');
-    return receipt(request, env, db, session, orderId);
+    return committedReceipt();
   } catch (error) {
     if (persistenceAttempted) {
       // Do not destroy files after an ambiguous commit. A same-key retry can recover it.
       let saved;
       try { saved = await db.prepare('SELECT state,order_id FROM checkout_submissions WHERE claim_id=?').bind(claimId).first(); }
       catch { throw new HttpError(503, 'Status penyimpanan belum dapat dipastikan. Coba kembali dengan formulir yang sama.'); }
-      if (saved?.state === 'complete' && saved.order_id === orderId) return receipt(request, env, db, session, orderId);
+      if (saved?.state === 'complete' && saved.order_id === orderId) return committedReceipt();
       if (!saved || saved.state !== 'processing') throw new HttpError(503, 'Status penyimpanan perlu diperiksa. Jangan membuat pesanan lain dahulu.');
     }
     const cleanupClaimId = random(16);
@@ -454,7 +469,7 @@ async function submit(request, env, db, session, settings) {
     } catch { throw new HttpError(503, 'Status penyimpanan belum dapat dipastikan. Coba kembali dengan formulir yang sama.'); }
     if (!cancelled || cancelled.claim_id !== cleanupClaimId) {
       const committed = await db.prepare('SELECT state,order_id FROM checkout_submissions WHERE claim_id=?').bind(claimId).first();
-      if (committed?.state === 'complete' && committed.order_id === orderId) return receipt(request, env, db, session, orderId);
+      if (committed?.state === 'complete' && committed.order_id === orderId) return committedReceipt();
       throw new HttpError(503, 'Status penyimpanan perlu diperiksa. Jangan membuat pesanan lain dahulu.');
     }
     if (!(await removeOwnUploads(env, uploaded))) {
@@ -467,7 +482,7 @@ async function submit(request, env, db, session, settings) {
   }
 }
 
-export async function handleCheckout(request, env, url = new URL(request.url)) {
+export async function handleCheckout(request, env, url = new URL(request.url), ctx) {
   if (!url.pathname.startsWith('/api/checkout/')) return null;
   transport(request);
   const db = database(env);
@@ -501,7 +516,7 @@ export async function handleCheckout(request, env, url = new URL(request.url)) {
   if (['/api/checkout/quote','/api/checkout/submit'].includes(url.pathname)) {
     origin(request);
     if (url.pathname.endsWith('/quote')) return createQuote(request, db, session, settings);
-    return submit(request, env, db, session, settings);
+    return submit(request, env, db, session, settings, ctx);
   }
   throw new HttpError(404, 'Halaman pemesanan tidak ditemukan.');
 }

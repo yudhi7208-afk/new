@@ -23,7 +23,7 @@ function oldFormResponse() {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname === WWW_HOST || (url.hostname === new URL(PRIMARY_ORIGIN).hostname && url.protocol !== 'https:')) {
       // Do not forward in-flight multipart uploads, CSRF tokens or credentials
@@ -81,7 +81,7 @@ export default {
     }
     if (url.pathname.startsWith('/api/checkout/')) {
       try {
-        return protect(await handleCheckout(request, env, url) || json({ error: 'Halaman tidak ditemukan.' }, 404));
+        return protect(await handleCheckout(request, env, url, ctx) || json({ error: 'Halaman tidak ditemukan.' }, 404));
       } catch (error) {
         return protect(json({ error: error instanceof HttpError ? error.message : 'Pemesanan belum siap. Coba lagi nanti.' }, error instanceof HttpError ? error.status : 503));
       }

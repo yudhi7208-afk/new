@@ -226,7 +226,67 @@ async function checkDailyDiscount() {
   assert.equal(slot.slot_key, 'live:' + last.amount);
 }
 
+async function testOrderNotifications() {
+  const originalFetch = globalThis.fetch, requests = [], tasks = [];
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  const config = { RESEND_API_KEY:'synthetic-mail-key', ORDER_NOTIFICATION_TO:'orders@example.test' };
+  let status = 200;
+  globalThis.fetch = async (input, init) => {
+    requests.push(new Request(input, init));
+    return Response.json(status === 200 ? { id:'synthetic-message' } : { message:'Forbidden' }, { status });
+  };
+  try {
+    async function checkout(env) {
+      const user = await session(env, '203.0.113.118', true);
+      const selected = await quote(env, user), idempotencyKey = randomUUID();
+      return () => handleCheckout(req('/api/checkout/submit', form(user, selected, { idempotencyKey }), user), env, undefined, ctx);
+    }
+    const submit = await checkout({ ...fixture('live'), ...config });
+    const saved = await (await submit()).json();
+    assert.equal(tasks.length, 1, 'Email is scheduled on save without a WhatsApp click');
+    await Promise.all(tasks);
+    assert.equal(requests.length, 1);
+    const [mail] = requests, body = await mail.json(), { order } = saved;
+    assert.equal(mail.method, 'POST');
+    assert.equal(mail.url, 'https://api.resend.com/emails');
+    assert.equal(mail.headers.get('Authorization'), 'Bearer ' + config.RESEND_API_KEY);
+    assert.ok(mail.headers.get('Idempotency-Key')?.includes(order.id));
+    assert.deepEqual(body.to, [config.ORDER_NOTIFICATION_TO]);
+    assert.ok(body.from && body.subject);
+    for (const field of [order.orderNumber, order.city, order.packageName, order.amount.toLocaleString('id-ID'), 'WIB', 'https://posloker.my.id/admin/?order=' + order.id]) {
+      assert.ok(body.text.includes(field), 'Missing order detail: ' + field);
+    }
+    assert.ok(!body.text.includes(saved.receiptKey));
+    assert.equal((await (await submit()).json()).order.id, order.id);
+    for (const env of [{ ...fixture(), ...config }, { ...fixture('live'), ...config, RESEND_API_KEY:'' }, { ...fixture('live'), ...config, ORDER_NOTIFICATION_TO:'' }]) {
+      const save = await checkout(env);
+      assert.equal((await save()).status, 200);
+    }
+    const failed = { ...fixture('live'), ...config };
+    failed.CUSTOMER_DB.failPersist = true;
+    await rejected(await checkout(failed), 503);
+    await Promise.all(tasks);
+    assert.equal(requests.length, 1, 'Retries, simulations, incomplete configuration and failed saves must not send email');
+
+    const recovered = { ...fixture('live'), ...config };
+    recovered.CUSTOMER_DB.commitThenThrow = true;
+    const saveRecovered = await checkout(recovered);
+    assert.equal((await saveRecovered()).status, 200);
+    await Promise.all(tasks);
+    assert.equal(requests.length, 2, 'A confirmed commit with a lost response still notifies once');
+    status = 403;
+    const live = { ...fixture('live'), ...config }, saveLive = await checkout(live);
+    const receipt = await (await saveLive()).json();
+    await Promise.all(tasks);
+    assert.equal(requests.length, 3);
+    assert.ok(receipt.whatsappUrl && receipt.order.id);
+    assert.equal(count(live, 'commerce_orders'), 1);
+    assert.equal(live.CUSTOMER_FILES.objects.size, 1);
+  } finally { globalThis.fetch = originalFetch; }
+}
+
 try {
+  await testOrderNotifications();
   assert.equal(await handleCheckout(req('/api/other'), {}), null);
   await rejected(() => api({}, '/api/checkout/session'), 503);
   const env = fixture(), user = await session(env);

@@ -64,9 +64,25 @@ email domain tetap memerlukan penerimaan pemilik.
    kota, paket, total, serta tautan langsung ke detail
    pesanan di `https://posloker.my.id/admin/?order=…`. Tautan memakai
    ID pesanan tanpa kunci ringkasan; rincian tetap memerlukan login admin.
-   Pengguna sendiri memilih untuk membuka dan mengirimnya. Aplikasi maupun
-   agen tidak otomatis mengirim
-   pesan, email, notifikasi, atau memublikasikan lowongan.
+   Pengguna sendiri memilih untuk membuka dan mengirimnya. WhatsApp dan
+   publikasi iklan tidak berjalan otomatis.
+
+### Notifikasi pesanan untuk pengelola
+
+Setelah penyimpanan pesanan live terkonfirmasi, Worker memulai email sebelum
+mengembalikan ringkasan ke pelanggan. Tidak perlu klik WhatsApp. Simulasi,
+percobaan ulang pesanan yang sudah tersimpan, pembacaan ringkasan, dan
+unduhan invoice tidak memicu email. Email hanya berisi nomor pesanan, waktu
+WIB, kota, paket, total, dan tautan admin yang memerlukan login.
+
+Pada Worker produksi `new`, pasang dua **secret** runtime: `RESEND_API_KEY`
+(izin kirim untuk domain terverifikasi `posloker.my.id`) dan
+`ORDER_NOTIFICATION_TO` (satu alamat pengelola). Jangan masukkan nilainya
+ke Git, JavaScript publik, atau variabel build. Pengirim: `admin@posloker.my.id`.
+Jika salah satu belum diatur, pengiriman nonaktif. Pengiriman berjalan di
+`waitUntil`; kegagalan sementara dicoba ulang satu kali dengan kunci
+idempotensi yang sama. Cek log Worker dan status pengiriman di Resend
+untuk menelusuri kegagalan. Email bukan bukti lunas dan tidak mengubah order.
 
 Sesi checkout berlaku paling lama satu jam. Penawaran berakhir paling lambat
 bersamaan dengan sesi. Total berbayar direservasi dalam mode yang sama;
