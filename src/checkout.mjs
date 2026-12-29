@@ -336,7 +336,7 @@ async function receipt(request, env, db, session, id) {
     if (!sameTokenHash(await sha(receiptKey), order.receipt_token_hash)) throw new HttpError(503, 'Tautan ringkasan belum sesuai.');
   }
   // Submit and its idempotent retries must always return the JSON receipt.
-  if (request.method === 'GET' && request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order);
+  if (request.method === 'GET' && request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order, env.CUSTOMER_FILES);
   return json({ order: receiptOrder(order), whatsappUrl: whatsappUrl(order, JSON.parse(order.payout_json)), ...(receiptKey ? { receiptKey } : {}) });
 }
 async function durableReceipt(request, env, db, settings) {
@@ -353,7 +353,7 @@ async function durableReceipt(request, env, db, settings) {
   if (!order || !TOKEN.test(order.receipt_token_hash || '') || !matched || order.post_status === 'trash') throw new HttpError(404, 'Tautan pesanan tidak tersedia atau tidak valid.');
   // Simulations never acquire public access merely because the site goes live.
   if (order.is_test && !settings.preview && !(await requireAdmin(request, env))) throw new HttpError(401, 'Masuk sebagai admin untuk membuka ringkasan simulasi.');
-  if (request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order);
+  if (request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order, env.CUSTOMER_FILES);
   return json({ order: receiptOrder(order), whatsappUrl: whatsappUrl(order, JSON.parse(order.payout_json)) });
 }
 function jakartaDate(seconds) { return new Date(seconds * 1000 + 7 * 3600000).toISOString().slice(0,19).replace('T',' '); }

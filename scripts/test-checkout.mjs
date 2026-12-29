@@ -101,7 +101,7 @@ function req(path, body, options = {}) {
 }
 const api = (env, path, body, options) => handleCheckout(req(path, body, options), env);
 const invoiceHeaders = { Accept: 'application/pdf' };
-async function assertInvoice(response, receipt) {
+async function assertInvoice(response, receipt, signed = false) {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Content-Type'), 'application/pdf');
   assert.equal(response.headers.get('Content-Disposition'), 'attachment; filename="Invoice-PosLoker-' + receipt.order.orderNumber + '.pdf"');
@@ -110,6 +110,7 @@ async function assertInvoice(response, receipt) {
   const file = Buffer.from(await response.arrayBuffer());
   assert.equal(file.subarray(0, 5).toString(), '%PDF-');
   assert.ok(file.subarray(-16).toString().trimEnd().endsWith('%%EOF'), 'Invoice file must be complete');
+  assert.equal(file.includes('/Subtype /Image'), signed, 'Only live invoices with a valid private signature should embed it');
   for (const secret of [receipt.receiptKey, 'synthetic@example.test', '6281234567890', 'private/commerce/', 'Synthetic caption', 'Synthetic vacancy']) {
     assert.ok(!file.includes(secret), 'Invoice must not embed access keys, contacts, private upload paths or ad content');
   }
@@ -578,9 +579,17 @@ try {
   // one-hour checkout cookie/quote. A simulation still requires its owner.
   const receiptPath = '/api/checkout/receipt';
   const previewCapability = { orderId: saved.order.id, key: saved.receiptKey };
+  const brandingReads = [];
+  // Synthetic 1x1 PNG only. Never store the real signature in this repository.
+  const testPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  good.CUSTOMER_FILES.get = async key => {
+    brandingReads.push(key);
+    return new Blob([testPng]);
+  };
   await rejected(() => api(good, receiptPath, previewCapability), 401);
   await rejected(() => api(good, receiptPath, previewCapability, { headers: invoiceHeaders }), 401);
   await assertInvoice(await api(good, receiptPath, previewCapability, { cookie: adminCookie, headers: invoiceHeaders }), saved);
+  assert.deepEqual(brandingReads, [], 'Simulation invoices must never read the signature');
   const previewDurable = await (await api(good, receiptPath, previewCapability, { cookie: adminCookie })).json();
   assert.equal(previewDurable.order.id, saved.order.id, 'An owner can reopen a simulation after its checkout session expires');
   await rejected(() => api(good, '/api/checkout/orders/' + saved.order.id, undefined, owner), 401);
@@ -605,9 +614,16 @@ try {
   const invoicePath = '/api/checkout/orders/' + durableSaved.order.id;
   const ownerInvoice = { ...durableUser, headers: invoiceHeaders };
   const invoiceOptions = { headers: invoiceHeaders, ip: '203.0.113.118' };
+  durable.CUSTOMER_FILES.get = good.CUSTOMER_FILES.get;
   await rejected(() => api(durable, invoicePath, undefined, { ...crossSession, headers: invoiceHeaders }), 404);
   await rejected(() => api(durable, receiptPath, { ...capability, key: durableSecond.receiptKey }, invoiceOptions), 404);
+  assert.deepEqual(brandingReads, [], 'Authorization must precede private branding reads');
+  await assertInvoice(await api(durable, invoicePath, undefined, ownerInvoice), durableSaved, true);
+  await assertInvoice(await api(durable, receiptPath, capability, invoiceOptions), durableSaved, true);
+  assert.deepEqual(brandingReads, Array(2).fill('private/branding/invoice-signature.png'));
+  durable.CUSTOMER_FILES.get = async () => null;
   await assertInvoice(await api(durable, invoicePath, undefined, ownerInvoice), durableSaved);
+  durable.CUSTOMER_FILES.get = async () => new Blob(['not a PNG']);
   await assertInvoice(await api(durable, receiptPath, capability, invoiceOptions), durableSaved);
   assert.equal(durable.CUSTOMER_FILES.puts, 1, 'Invoice downloads must not repeat the original proof upload or store PDFs');
   assert.equal(durable.CUSTOMER_FILES.deleted.length, 0);

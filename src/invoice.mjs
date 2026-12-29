@@ -26,7 +26,19 @@ function prices(order) {
   ];
 }
 
-export async function invoiceResponse(order) {
+// Branding stays in private R2, separate from customer uploads and site assets.
+async function invoiceSignature(doc, bucket) {
+  try {
+    const file = await bucket?.get('private/branding/invoice-signature.png');
+    if (!file || file.size > 256 * 1024) return null;
+    return await doc.embedPng(await file.arrayBuffer());
+  } catch {
+    // A missing or unreadable signature must not prevent invoice downloads.
+    return null;
+  }
+}
+
+export async function invoiceResponse(order, bucket) {
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -106,13 +118,23 @@ export async function invoiceResponse(order) {
   text('Total pembayaran', 61, 566, 13, bold, paper);
   text(money(order.amount), 534, 557, 24, bold, paper, true);
 
-  centered('Terima kasih atas kepercayaan Anda kepada PosLoker.my.id', 652, 14, bold, navy);
-  centered('Semoga iklan Anda menjangkau lebih banyak orang yang tepat.', 681);
-  centered('Kami siap menjadi mitra promosi Anda selanjutnya.', 699);
+  const signature = simulation ? null : await invoiceSignature(doc, bucket);
+  const top = signature ? 622 : 640;
+  centered('Terima kasih atas kepercayaan Anda kepada PosLoker.my.id', top, 14, bold, navy);
+  centered('Semoga iklan Anda menjangkau lebih banyak orang yang tepat.', top + 24);
+  centered('Kami siap menjadi mitra promosi Anda selanjutnya.', top + 40);
 
-  rect(42, 765, 511, 1, rule);
-  text('PosLoker.my.id', 42, 782, 11, bold, blue);
-  text('Jasa posting iklan di media sosial', 553, 782, 10, regular, muted, true);
+  if (signature) {
+    const { width, height } = signature.scaleToFit(122, 54);
+    page.drawImage(signature, { x: (page.getWidth() - width) / 2, y: 842 - 734, width, height });
+  }
+  const nameTop = signature ? 735 : 716;
+  centered('Nurlena, S.Pd.', nameTop, 12, bold, navy);
+  centered('CEO Nusa Digital', nameTop + 17, 10);
+
+  rect(42, 778, 511, 1, rule);
+  text('PosLoker.my.id', 42, 794, 11, bold, blue);
+  text('Jasa posting iklan di media sosial', 553, 794, 10, regular, muted, true);
 
   return new Response(await doc.save({ useObjectStreams: false }), { headers: {
     'Content-Type': 'application/pdf',
