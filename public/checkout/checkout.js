@@ -18,13 +18,17 @@
   function expiry(value) { const time = typeof value === 'number' ? (value < 1e12 ? value * 1000 : value) : new Date(value).getTime(); return Number.isFinite(time) ? time : 0; }
   function notice(messageText) { text('toast', messageText); $('toast').hidden = false; setTimeout(() => { $('toast').hidden = true; }, 5000); }
 
-  async function api(path, { method = 'GET', body, upload = false } = {}) {
+  async function api(path, { method = 'GET', body, upload = false, pdf = false } = {}) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), upload ? 60000 : 20000);
-    const headers = { Accept: 'application/json' };
+    const headers = { Accept: pdf ? 'application/pdf' : 'application/json' };
     if (method !== 'GET' && state.csrfToken) headers['X-CSRF-Token'] = state.csrfToken;
     if (body !== undefined && !upload) headers['Content-Type'] = 'application/json';
     try {
       const response = await fetch(path, { method, body: body === undefined ? undefined : upload ? body : JSON.stringify(body), headers, credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal });
+      if (pdf && response.ok) {
+        if (response.headers.get('Content-Type') !== 'application/pdf') throw new Error('Invoice belum tersedia. Silakan coba lagi.');
+        return await response.blob();
+      }
       let result;
       try { result = await response.json(); } catch { throw Object.assign(new Error('Respons server belum dapat dibaca. Silakan coba kembali.'), { status: response.status, uncertain: upload }); }
       if (!response.ok) {
@@ -416,6 +420,7 @@
     $('orderForm').reset(); for (const values of [['proofInput', 'proofFiles', 'clearProofButton'], ['materialsInput', 'materialFiles', 'clearMaterialsButton'], ['videoInput', 'videoFiles', 'clearVideoButton']]) renderChosen(...values);
     text('captionCount', '0 / 500 karakter'); text('receiptNumber', order.orderNumber); text('receiptCity', order.city); text('receiptPackage', order.packageName); text('receiptAmount', money(order.amount));
     text('receiptStatus', ({ pending: 'Menunggu verifikasi', approved: 'Lunas', rejected: 'Ditolak' })[order.status] || 'Menunggu verifikasi');
+    message('invoiceError', '');
     const whatsapp = safeWhatsapp(result.whatsappUrl); $('whatsappButton').hidden = !whatsapp; $('whatsappHint').hidden = !whatsapp;
     if (whatsapp) $('whatsappButton').href = whatsapp; else $('whatsappButton').removeAttribute('href');
     // The capability is a fragment only: never a server query, storage value,
@@ -425,8 +430,37 @@
     setStep(3); $('receiptTitle').focus({ preventScroll: true });
     if (matchMedia('(max-width: 760px)').matches) $('receiptStep').scrollIntoView({ behavior: 'auto', block: 'start' });
   }
+  function fetchReceipt(id, pdf = false) {
+    return state.receiptKey
+      ? api('/api/checkout/receipt', { method: 'POST', body: { orderId: id, key: state.receiptKey }, pdf })
+      : api('/api/checkout/orders/' + encodeURIComponent(id), { pdf });
+  }
+  async function downloadInvoice() {
+    const button = $('invoiceButton'), id = state.receiptId;
+    if (!id || button.disabled) return;
+    button.disabled = true;
+    text('invoiceLabel', 'Menyiapkan invoice…');
+    message('invoiceError', '');
+    try {
+      const file = await fetchReceipt(id, true);
+      if (state.receiptId !== id) return;
+      const link = document.createElement('a');
+      link.download = 'Invoice-PosLoker-' + $('receiptNumber').textContent + '.pdf';
+      link.href = URL.createObjectURL(file);
+      document.body.append(link);
+      try { link.click(); } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      }
+    } catch (error) {
+      message('invoiceError', 'Invoice belum dapat diunduh. ' + error.message);
+    } finally {
+      button.disabled = false;
+      text('invoiceLabel', 'Unduh Invoice PDF');
+    }
+  }
   async function loadReceipt(id) {
-    const result = state.receiptKey ? await api('/api/checkout/receipt', { method: 'POST', body: { orderId: id, key: state.receiptKey } }) : await api('/api/checkout/orders/' + encodeURIComponent(id));
+    const result = await fetchReceipt(id);
     if (typeof result?.order?.isTest !== 'boolean') throw new Error('Ringkasan pesanan belum dapat dibaca.');
     state.preview = result.order.isTest; state.canSubmit = true; renderMode(); renderReceipt(result);
   }
@@ -456,6 +490,7 @@
     $(clear).addEventListener('click', () => { $(input).value = ''; renderChosen(input, list, clear); });
   }
   $('refreshReceiptButton').addEventListener('click', async () => { if (!state.receiptId) return; $('refreshReceiptButton').disabled = true; try { await loadReceipt(state.receiptId); notice('Status pesanan diperbarui.'); } catch (error) { message('pageError', error.message); } finally { $('refreshReceiptButton').disabled = false; } });
+  $('invoiceButton').addEventListener('click', downloadInvoice);
   $('newOrderButton').addEventListener('click', () => { location.assign(pickerUrl(state.receiptTutoring)); });
   $('qrisImage').addEventListener('error', () => { $('qrisImageError').hidden = false; });
   $('qrisImage').addEventListener('load', () => { $('qrisImageError').hidden = true; });

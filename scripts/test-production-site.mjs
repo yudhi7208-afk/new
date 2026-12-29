@@ -342,6 +342,7 @@ try {
     assert.ok(!['bankName', 'bankAccount', 'bankHolder'].some(key => Object.hasOwn(session.payment, key)));
     const checkoutHtml = await (await fetch(origin, '/pembayaran/?city=Medan&package=contoh')).text();
     assert.match(checkoutHtml, /Bayar dengan QRIS/);
+    assert.match(checkoutHtml, /id="receiptStep"[^>]*hidden>[\s\S]*?<button id="invoiceButton"[^>]*type="button">[\s\S]*?Unduh Invoice PDF[\s\S]*?<a id="whatsappButton"/);
     assert.doesNotMatch(checkoutHtml, /copyBankButton|bankAccount|Nomor rekening/);
     const qrisPath = '/checkout/qris-nusa-digital-20261124.jpg';
     const qrResponse = await fetch(origin, qrisPath);

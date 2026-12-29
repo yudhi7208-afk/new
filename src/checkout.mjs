@@ -2,6 +2,7 @@ import { HttpError, requireAdmin } from './admin-auth.mjs';
 import { withStoryPackages } from './story-packages.mjs';
 import { tutoring as tutoringService } from './posting-services.mjs';
 import { dailyPrice } from './daily-discount.mjs';
+import { invoiceResponse } from './invoice.mjs';
 
 // Public checkout contains no source customer data or runtime settings.
 const COOKIE = '__Host-posloker-checkout';
@@ -334,6 +335,8 @@ async function receipt(request, env, db, session, id) {
     receiptKey = await receiptKeyFor(session, id);
     if (!sameTokenHash(await sha(receiptKey), order.receipt_token_hash)) throw new HttpError(503, 'Tautan ringkasan belum sesuai.');
   }
+  // Submit and its idempotent retries must always return the JSON receipt.
+  if (request.method === 'GET' && request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order);
   return json({ order: receiptOrder(order), whatsappUrl: whatsappUrl(order, JSON.parse(order.payout_json)), ...(receiptKey ? { receiptKey } : {}) });
 }
 async function durableReceipt(request, env, db, settings) {
@@ -343,13 +346,14 @@ async function durableReceipt(request, env, db, settings) {
   if (Object.keys(input).some(key => !['orderId','key'].includes(key)) || typeof input.orderId !== 'string' ||
       !ORDER_ID.test(input.orderId) || typeof input.key !== 'string' || !TOKEN.test(input.key)) throw new HttpError(400, 'Tautan pesanan tidak valid.');
   await rate(request, db, 'receipt', 20, 200);
-  const order = await db.prepare(`SELECT o.id,o.order_number,o.customer_name,o.city,o.package_name,o.amount,o.status,o.is_test,o.post_status,o.receipt_token_hash,q.payout_json
+  const order = await db.prepare(`SELECT o.id,o.order_number,o.customer_name,o.city,o.package_name,o.amount,o.base_amount,o.unique_code,o.ordered_at_local,o.status,o.is_test,o.post_status,o.receipt_token_hash,q.payout_json
     FROM commerce_orders o JOIN checkout_quotes q ON q.id=o.quote_id WHERE o.id=?`).bind(input.orderId).first();
   const submittedHash = await sha(input.key);
   const matched = sameTokenHash(submittedHash, order?.receipt_token_hash || '0'.repeat(64));
   if (!order || !TOKEN.test(order.receipt_token_hash || '') || !matched || order.post_status === 'trash') throw new HttpError(404, 'Tautan pesanan tidak tersedia atau tidak valid.');
   // Simulations never acquire public access merely because the site goes live.
   if (order.is_test && !settings.preview && !(await requireAdmin(request, env))) throw new HttpError(401, 'Masuk sebagai admin untuk membuka ringkasan simulasi.');
+  if (request.headers.get('Accept') === 'application/pdf') return invoiceResponse(order);
   return json({ order: receiptOrder(order), whatsappUrl: whatsappUrl(order, JSON.parse(order.payout_json)) });
 }
 function jakartaDate(seconds) { return new Date(seconds * 1000 + 7 * 3600000).toISOString().slice(0,19).replace('T',' '); }

@@ -100,6 +100,20 @@ function req(path, body, options = {}) {
     body: body === undefined ? undefined : body instanceof FormData || typeof body === 'string' ? body : JSON.stringify(body) });
 }
 const api = (env, path, body, options) => handleCheckout(req(path, body, options), env);
+const invoiceHeaders = { Accept: 'application/pdf' };
+async function assertInvoice(response, receipt) {
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'application/pdf');
+  assert.equal(response.headers.get('Content-Disposition'), 'attachment; filename="Invoice-PosLoker-' + receipt.order.orderNumber + '.pdf"');
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store, max-age=0');
+  assert.equal(response.headers.get('Set-Cookie'), null);
+  const file = Buffer.from(await response.arrayBuffer());
+  assert.equal(file.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(file.subarray(-16).toString().trimEnd().endsWith('%%EOF'), 'Invoice file must be complete');
+  for (const secret of [receipt.receiptKey, 'synthetic@example.test', '6281234567890', 'private/commerce/', 'Synthetic caption', 'Synthetic vacancy']) {
+    assert.ok(!file.includes(secret), 'Invoice must not embed access keys, contacts, private upload paths or ad content');
+  }
+}
 async function rejected(action, status) { await assert.rejects(action, error => error instanceof HttpError && error.status === status); }
 async function session(env, ip = '203.0.113.8', authenticated = true) {
   const response = await api(env, '/api/checkout/session', undefined, { ip, cookie: authenticated ? adminCookie : undefined });
@@ -406,7 +420,9 @@ try {
 
   const good = fixture(), owner = await session(good), selected = await quote(good, owner, 'Kota Sintetis', 'komplit-plus');
   const idem = randomUUID();
-  const goodResponse = await api(good, '/api/checkout/submit', form(owner, selected, { idempotencyKey: idem }, { materials: pdf(), video: mp4() }), owner);
+  // Even an explicit PDF preference must not replace the submit result or its WhatsApp link.
+  const goodResponse = await api(good, '/api/checkout/submit', form(owner, selected, { idempotencyKey: idem }, { materials: pdf(), video: mp4() }), { ...owner, headers: invoiceHeaders });
+  assert.match(goodResponse.headers.get('Content-Type'), /^application\/json/);
   const saved = await goodResponse.json();
   assert.equal(saved.order.isTest, true); assert.equal(saved.order.status, 'pending');
   assert.match(saved.order.id, /^cf_[a-f0-9]{32}$/); assert.match(saved.order.orderNumber, /^CF-TEST-/);
@@ -563,11 +579,14 @@ try {
   const receiptPath = '/api/checkout/receipt';
   const previewCapability = { orderId: saved.order.id, key: saved.receiptKey };
   await rejected(() => api(good, receiptPath, previewCapability), 401);
+  await rejected(() => api(good, receiptPath, previewCapability, { headers: invoiceHeaders }), 401);
+  await assertInvoice(await api(good, receiptPath, previewCapability, { cookie: adminCookie, headers: invoiceHeaders }), saved);
   const previewDurable = await (await api(good, receiptPath, previewCapability, { cookie: adminCookie })).json();
   assert.equal(previewDurable.order.id, saved.order.id, 'An owner can reopen a simulation after its checkout session expires');
   await rejected(() => api(good, '/api/checkout/orders/' + saved.order.id, undefined, owner), 401);
   good.CUSTOMER_DB.sqlite.prepare("UPDATE commerce_settings SET value_json='\"live\"' WHERE key='mode'").run();
   await rejected(() => api(good, receiptPath, previewCapability), 401, 'Going live cannot make simulation receipts public');
+  await rejected(() => api(good, receiptPath, previewCapability, { headers: invoiceHeaders }), 401);
   assert.equal((await (await api(good, receiptPath, previewCapability, { cookie: adminCookie })).json()).order.isTest, true);
   good.CUSTOMER_DB.sqlite.prepare("UPDATE commerce_settings SET value_json='\"preview\"' WHERE key='mode'").run();
 
@@ -581,7 +600,17 @@ try {
   const wrongSessionKey = sha('posloker:receipt:v1\u0000' + crossSession.cookie.split(';')[0].split('=')[1] + '\u0000' + durableSaved.order.id);
   await rejected(() => api(durable, receiptPath, { ...capability, key: wrongSessionKey }, crossSession), 404);
   await rejected(() => api(durable, receiptPath, { ...capability, orderId: durableSecond.order.id }), 404);
-  const durableSnapshot = JSON.stringify(['commerce_orders','commerce_files','commerce_events','checkout_quotes','checkout_sessions'].map(table => durable.CUSTOMER_DB.sqlite.prepare('SELECT * FROM '+table).all()));
+  const receiptSnapshot = () => JSON.stringify(['commerce_orders','commerce_files','commerce_events','checkout_quotes','checkout_sessions','checkout_submissions','checkout_code_reservations'].map(table => durable.CUSTOMER_DB.sqlite.prepare('SELECT * FROM '+table).all()));
+  const durableSnapshot = receiptSnapshot();
+  const invoicePath = '/api/checkout/orders/' + durableSaved.order.id;
+  const ownerInvoice = { ...durableUser, headers: invoiceHeaders };
+  const invoiceOptions = { headers: invoiceHeaders, ip: '203.0.113.118' };
+  await rejected(() => api(durable, invoicePath, undefined, { ...crossSession, headers: invoiceHeaders }), 404);
+  await rejected(() => api(durable, receiptPath, { ...capability, key: durableSecond.receiptKey }, invoiceOptions), 404);
+  await assertInvoice(await api(durable, invoicePath, undefined, ownerInvoice), durableSaved);
+  await assertInvoice(await api(durable, receiptPath, capability, invoiceOptions), durableSaved);
+  assert.equal(durable.CUSTOMER_FILES.puts, 1, 'Invoice downloads must not repeat the original proof upload or store PDFs');
+  assert.equal(durable.CUSTOMER_FILES.deleted.length, 0);
   const firstDurableResponse = await api(durable, receiptPath, capability, { ip: '203.0.113.112' });
   assert.equal(firstDurableResponse.headers.get('Set-Cookie'), null);
   assert.equal(firstDurableResponse.headers.get('Cache-Control'), 'private, no-store, max-age=0');
@@ -595,7 +624,7 @@ try {
   for (const secret of [durableSaved.receiptKey, 'receipt_token_hash', 'customer_name', 'synthetic@example.test', '6281234567890', 'private/commerce/', durableUser.csrf]) assert.ok(!minimalJson.includes(secret));
   const durableMessage = new URL(minimal.whatsappUrl).searchParams.get('text');
   for (const secret of [durableSaved.receiptKey, durableUser.csrf, durableUser.cookie.split(';')[0].split('=')[1]]) assert.ok(!durableMessage.includes(secret));
-  assert.equal(JSON.stringify(['commerce_orders','commerce_files','commerce_events','checkout_quotes','checkout_sessions'].map(table => durable.CUSTOMER_DB.sqlite.prepare('SELECT * FROM '+table).all())), durableSnapshot, 'Receipt reads cannot mutate orders, quotes, sessions, files or audits');
+  assert.equal(receiptSnapshot(), durableSnapshot, 'Receipt and invoice reads cannot mutate orders, submissions, quotes, sessions, files or audits');
   for (const [bodyChange, options, expected] of [
     [capability, { method:'GET' }, 405], [capability, { headers:{Origin:'https://evil.example.test'} }, 403],
     [capability, { headers:{'Sec-Fetch-Site':'cross-site'} }, 403], [capability, { urlOrigin:'http://checkout.example.test' }, 403],
@@ -613,15 +642,19 @@ try {
   ]);
   assert.ok(wrongErrors.every(result => result.status === 'rejected' && result.reason.status === 404));
   durable.CUSTOMER_DB.sqlite.prepare("UPDATE commerce_orders SET post_status='trash' WHERE id=?").run(durableSaved.order.id);
+  await rejected(() => api(durable, invoicePath, undefined, ownerInvoice), 404);
+  await rejected(() => api(durable, receiptPath, capability, invoiceOptions), 404);
   await assert.rejects(() => api(durable, receiptPath, capability, {ip:'203.0.113.115'}), error=>error.status===404 && error.message===wrongErrors[0].reason.message);
   durable.CUSTOMER_DB.sqlite.prepare("UPDATE commerce_orders SET post_status='publish' WHERE id=?").run(durableSaved.order.id);
   clock += 3600 * 1000 + 1000;
   await rejected(() => api(durable, '/api/checkout/orders/'+durableSaved.order.id, undefined, durableUser), 401);
+  await rejected(() => api(durable, invoicePath, undefined, ownerInvoice), 401);
   await rejected(() => api(durable, '/api/checkout/submit', form(durableUser, durableQuote), durableUser), 401);
   const expiredDurable = await (await api(durable, receiptPath, capability, {ip:'203.0.113.116'})).json();
   assert.equal(expiredDurable.order.id, durableSaved.order.id);
   assert.equal(expiredDurable.order.isTest, false);
   durable.CUSTOMER_DB.sqlite.prepare("DELETE FROM commerce_settings WHERE key='catalog_json'").run();
+  await assertInvoice(await api(durable, receiptPath, capability, invoiceOptions), durableSaved);
   assert.equal((await (await api(durable, receiptPath, capability, {ip:'203.0.113.117'})).json()).order.id, durableSaved.order.id,
     'A historical receipt does not depend on today’s catalog configuration');
   durable.CUSTOMER_DB.sqlite.prepare("INSERT INTO commerce_settings(key,value_json) VALUES('catalog_json',?)").run(JSON.stringify(settings.catalog));

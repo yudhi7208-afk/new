@@ -30,6 +30,7 @@ body.order-form-stage .upload-box:hover{background:#f4faff}
 body.order-form-stage .chosen-file{border:1px solid #91b9d8}
 body.order-form-stage .message-info{background:#d1e9ff;border-color:#91b9d8}
 body.order-form-stage .receipt-icon{background:#cde6ff}
+.receipt-panel #invoiceButton{margin-bottom:12px}
 body.order-form-stage .button{min-height:46px}
 body.order-form-stage :is(.button-primary,.button-whatsapp){color:#fff}
 body.order-form-stage .button-whatsapp{background:#117252}

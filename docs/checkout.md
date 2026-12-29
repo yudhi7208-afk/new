@@ -51,7 +51,16 @@ email domain tetap memerlukan penerimaan pemilik.
    dapat dibuka kembali setelah sesi checkout berakhir. Nomor/ID saja tidak
    memberikan akses. Ringkasan simulasi selalu memerlukan pemilik, termasuk
    setelah mode layanan berubah menjadi live.
-6. Tombol WhatsApp membuka pesan siap isi dengan nama pemesan, nomor pesanan,
+6. **Unduh Invoice PDF** ada di atas tombol WhatsApp. Unduhan menggunakan
+   akses ringkasan yang sama dengan header `Accept: application/pdf`, melalui
+   POST dengan kunci pribadi atau GET dengan sesi asal. Worker membuat PDF
+   dari pesanan tersimpan, bukan harga saat ini. PDF berisi nama pemesan,
+   nomor dan waktu pesanan (WIB), kota, paket, rincian harga dan status
+   terbaru. Unduh ulang setelah verifikasi untuk melihat perubahan status.
+   Tidak ada penyimpanan PDF di R2, tautan publik, atau pengiriman otomatis.
+   Jika SVG header berubah, jalankan `python scripts/build-invoice-logo.py`
+   dengan ReportLab dan svglib untuk memperbarui logo vektor yang disertakan.
+7. Tombol WhatsApp membuka pesan siap isi dengan nama pemesan, nomor pesanan,
    kota, paket, total, serta tautan langsung ke detail
    pesanan di `https://posloker.my.id/admin/?order=…`. Tautan memakai
    ID pesanan tanpa kunci ringkasan; rincian tetap memerlukan login admin.
@@ -69,7 +78,7 @@ Kunci ringkasan diturunkan dari rahasia sesi asal dan ID pesanan; database
 menyimpan hanya hash kunci. Pengiriman ulang idempoten menghasilkan kunci
 yang sama. Browser mengirim kunci melalui body JSON ke
 `POST /api/checkout/receipt`, tanpa menaruhnya di query, WhatsApp, atau
-penyimpanan browser. Respons hanya berisi ringkasan dan tombol WhatsApp;
+penyimpanan browser. Respons JSON hanya berisi ringkasan dan tombol WhatsApp;
 nama pemesan disertakan dalam teks WhatsApp, tanpa menambah kolom pada DTO
 ringkasan. Nomor kontak, email, catatan, bukti, serta materi tetap tidak
 tersedia melalui tautan ini. Simpan tautannya secara privat. Pesanan arsip menolak akses.
