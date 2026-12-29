@@ -55,8 +55,8 @@ email domain tetap memerlukan penerimaan pemilik.
    akses ringkasan yang sama dengan header `Accept: application/pdf`, melalui
    POST dengan kunci pribadi atau GET dengan sesi asal. Worker membuat PDF
    dari pesanan tersimpan, bukan harga saat ini. PDF berisi nama pemesan,
-   nomor dan waktu pesanan (WIB), kota, paket, rincian harga dan status
-   terbaru. Unduh ulang setelah verifikasi untuk melihat perubahan status.
+   nomor dan waktu pesanan (WIB), kota, paket, rincian harga dan total.
+   Status pembayaran tetap tersedia di halaman ringkasan, bukan di PDF.
    Tidak ada penyimpanan PDF di R2, tautan publik, atau pengiriman otomatis.
    Jika SVG header berubah, jalankan `python scripts/build-invoice-logo.py`
    dengan ReportLab dan svglib untuk memperbarui logo vektor yang disertakan.

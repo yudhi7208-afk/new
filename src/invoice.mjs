@@ -102,14 +102,6 @@ export async function invoiceResponse(order) {
   text('Total pembayaran', 61, 566, 13, bold, paper);
   text(money(order.amount), 534, 557, 24, bold, paper, true);
 
-  const status = simulation ? 'Simulasi' : order.status === 'approved' ? 'Lunas'
-    : order.status === 'rejected' ? 'Ditolak' : 'Menunggu verifikasi';
-  label('STATUS PEMBAYARAN', 42, 645);
-  text(status, 42, 665, 15, bold, blue);
-  const note = simulation ? 'Dokumen simulasi. Jangan melakukan pembayaran.'
-    : order.status === 'approved' ? 'Pembayaran untuk pesanan ini telah diverifikasi oleh PosLoker.'
-    : 'Dokumen ini adalah bukti pemesanan iklan, bukan bukti pelunasan.';
-  text(note, 42, 695, 11, regular, muted);
   rect(42, 765, 511, 1, rule);
   text('PosLoker.my.id', 42, 782, 11, bold, blue);
   text('Jasa posting iklan di media sosial', 553, 782, 10, regular, muted, true);
