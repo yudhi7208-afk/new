@@ -29,12 +29,20 @@ async function load({ preview = false, baseAmount = 35000, discountPercent = 0, 
   const $ = id => { assert.ok(els.has(id), 'Missing checkout element: '+id); return els.get(id); };
   $('qrisImage').dataset.src = qrPath;
   $('orderForm').reset = () => {};
-  const written = [], navigations = [];
-  const body = { classList: { toggle(){} } };
+  const written = [], navigations = [], downloads = [];
+  const body = { classList: { toggle(){} }, append(){} };
+  const blobs = new Map();
+  class TestURL extends URL {
+    static createObjectURL(blob) { blobs.set('blob:test', blob); return 'blob:test'; }
+  }
+  function createElement(tag) {
+    assert.equal(tag, 'a');
+    return { click() { downloads.push({ file:blobs.get(this.href), name:this.download, target:this.target }); }, remove(){} };
+  }
   let tick, time = Date.now();
   class TestDate extends Date { static now() { return time; } }
   runInNewContext(script,{
-    document: { getElementById:$, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
+    URL:TestURL, document: { getElementById:$, createElement, body, activeElement:body, documentElement:{classList:{add(){},remove(){}}} },
     navigator: { clipboard: { async writeText(value){written.push(value);} } },
     location: { search:receipt ? '?order='+receipt.id+query : selected?'?city=Medan&package='+packageId+query:'', hash:receipt ? '#key='+'f'.repeat(64) : '', assign(url){ navigations.push(url); } },
     history: { replaceState(){} }, matchMedia: () => ({ matches:false }),
@@ -43,6 +51,7 @@ async function load({ preview = false, baseAmount = 35000, discountPercent = 0, 
     async fetch(path, options) {
       if (receipt) {
         assert.equal(path, '/api/checkout/receipt');
+        if (options.headers.Accept === 'application/pdf') return new Response('%PDF-test', { headers:{ 'Content-Type':'application/pdf' } });
         return Response.json({ order:receipt });
       }
       if (path === '/api/checkout/session') return Response.json({ preview, canSubmit, csrfToken:'a'.repeat(64), catalog, payment:{tutoringSurcharge:2500,limits:{proofMaxBytes:10,materialsMaxBytes:10,materialsMaxFiles:10,videoMaxBytes:10}} });
@@ -60,7 +69,7 @@ async function load({ preview = false, baseAmount = 35000, discountPercent = 0, 
   await wait();
   assert.equal($('pageError').hidden,true,$('pageError').textContent);
   assert.equal($('quoteError').hidden,!wrongQuote,$('quoteError').textContent);
-  return { $, written, navigations, expireQuote() { time=quote.expiresAt+1; tick(); } };
+  return { $, written, navigations, downloads, expireQuote() { time=quote.expiresAt+1; tick(); } };
 }
 
 const storage = new Map(), requests = [];
@@ -95,6 +104,7 @@ assert.equal(story.$('paymentReminderPackage').hidden, true);
 assert.match(story.$('storySchedule').textContent, /1 Story per hari selama 7 hari.*24 jam/);
 assert.match(story.$('qrisAmount').textContent, /40\.007/);
 assert.equal(paid.$('promoEmailField').hidden, false);
+assert.match(html, /id="promoEmail" type="checkbox" value="2" autocomplete="off"><span>Setuju untuk mendapatkan informasi paket promo setiap bulannya\.<\/span>/);
 assert.equal((await load({preview:true})).$('promoEmailField').hidden, true);
 await load({ storage, requests });
 assert.equal(requests[0].resumeId, undefined);
@@ -166,8 +176,15 @@ for (const wrongQuote of [{ packageName:'Paket Komplit' }, { baseAmount:35000, a
   assert.equal(mismatch.$('qrisCard').hidden, true);
   assert.equal(mismatch.$('continueButton').disabled, true);
 }
-const reopened = await load({ receipt:{ id:'cf_'+'a'.repeat(32), packageName:'Promosi Les Privat · Paket Komplit', isTest:false }, query:'&service=loker' });
+const reopened = await load({ receipt:{ id:'cf_'+'a'.repeat(32), orderNumber:'CF-TEST', packageName:'Promosi Les Privat · Paket Komplit', isTest:false }, query:'&service=loker' });
 assert.equal(reopened.$('serviceLabel').textContent, 'PROMOSI LES PRIVAT');
+await Promise.all([reopened.$('invoiceButton').handlers.click(), reopened.$('invoiceButton').handlers.click()]);
+assert.equal(reopened.downloads.length, 1);
+assert.equal(reopened.downloads[0].name, 'Invoice-PosLoker-CF-TEST.pdf');
+assert.equal(reopened.downloads[0].target, '_self');
+assert.equal(reopened.downloads[0].file.type, 'application/octet-stream');
+assert.equal(await reopened.downloads[0].file.text(), '%PDF-test');
+assert.deepEqual(reopened.navigations, []);
 reopened.$('newOrderButton').handlers.click();
 assert.deepEqual(reopened.navigations, ['/?service=les-privat#pilih-paket']);
 

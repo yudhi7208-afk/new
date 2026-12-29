@@ -489,6 +489,11 @@ try {
   await rejected(() => api(live, '/api/checkout/submit', form(liveUser, opted, { promoEmail:'x' }), liveUser), 400);
   const optedOrder = await (await api(live, '/api/checkout/submit', form(liveUser, opted, { promoEmail:'1' }), liveUser)).json();
   assert.match(reason(optedOrder.order.id), /Setuju menerima email promosi PosLoker \(v1\)/);
+  const monthlyUser = await session(live, '203.0.113.92', false);
+  const monthly = await quote(live, monthlyUser);
+  await rejected(() => api(live, '/api/checkout/submit', form(monthlyUser, monthly, { promoEmail:'2', email:'' }), monthlyUser), 400);
+  const monthlyOrder = await (await api(live, '/api/checkout/submit', form(monthlyUser, monthly, { promoEmail:'2' }), monthlyUser)).json();
+  assert.match(reason(monthlyOrder.order.id), /Setuju untuk mendapatkan informasi paket promo setiap bulannya\. \(v2\)/);
   await rejected(() => api(live, '/api/checkout/quote', { city: opted.city, packageId: opted.packageId, resumeId: opted.id }, liveUser), 410);
 
   const sessionLimited = fixture('live');

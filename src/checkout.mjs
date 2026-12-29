@@ -385,10 +385,11 @@ async function submit(request, env, db, session, settings) {
   const customerName = simpleText(formValue(form, 'customerName', 120, true), 120, true);
   const whatsapp = phone(formValue(form, 'whatsapp', 30, true)), contactEmail = email(formValue(form, 'email', 254));
   const promoEmail = formValue(form, 'promoEmail', 1);
-  if (promoEmail && (promoEmail !== '1' || !contactEmail || settings.preview)) throw new HttpError(400, 'Periksa email dan pilihan promosi.');
+  if (promoEmail && (!['1', '2'].includes(promoEmail) || !contactEmail || settings.preview)) throw new HttpError(400, 'Periksa email dan pilihan promosi.');
   // The creation event is stored atomically with its order, address and time.
   // Only explicit, versioned opt-ins count; legacy orders convey no permission.
   const createdReason = settings.preview ? 'Pesanan simulasi dibuat'
+    : promoEmail === '2' ? 'Pesanan baru dibuat · Setuju untuk mendapatkan informasi paket promo setiap bulannya. (v2)'
     : promoEmail === '1' ? 'Pesanan baru dibuat · Setuju menerima email promosi PosLoker (v1)'
     : 'Pesanan baru dibuat · Tanpa persetujuan email promosi';
   const adText = formValue(form, 'adText', 2000), caption = formValue(form, 'caption', 500), notes = formValue(form, 'notes', 500);

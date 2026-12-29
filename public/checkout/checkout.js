@@ -377,7 +377,7 @@
     const files = validateFiles(), form = new FormData();
     form.append('quoteId', state.quote.id); form.append('csrfToken', state.csrfToken); form.append('idempotencyKey', state.idempotencyKey);
     for (const [key, id] of [['customerName', 'customerName'], ['whatsapp', 'customerWhatsapp'], ['email', 'customerEmail'], ['adText', 'adText'], ['caption', 'caption'], ['notes', 'notes'], ['website', 'website']]) form.append(key, $(id).value.trim());
-    if (!state.preview && $('promoEmail').checked) form.append('promoEmail', '1');
+    if (!state.preview && $('promoEmail').checked) form.append('promoEmail', $('promoEmail').value);
     form.append('consent', '1'); if (files.proof) form.append('proof', files.proof); for (const file of files.images) form.append('materials', file); if (files.video) form.append('video', files.video);
     return form;
   }
@@ -446,7 +446,9 @@
       if (state.receiptId !== id) return;
       const link = document.createElement('a');
       link.download = 'Invoice-PosLoker-' + $('receiptNumber').textContent + '.pdf';
-      link.href = URL.createObjectURL(file);
+      // Keep the PDF bytes and filename, but don't hand the blob to an inline PDF viewer.
+      link.href = URL.createObjectURL(file.slice(0, file.size, 'application/octet-stream'));
+      link.target = '_self';
       document.body.append(link);
       try { link.click(); } finally {
         link.remove();
