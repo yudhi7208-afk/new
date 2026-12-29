@@ -43,6 +43,10 @@ export async function invoiceResponse(order) {
     const width = font.widthOfTextAtSize(value, size);
     page.drawText(value, { x: right ? x - width : x, y: 842 - top - size, size, font, color });
   }
+  function centered(value, top, size = 11, font = regular, color = muted) {
+    const left = (page.getWidth() - font.widthOfTextAtSize(value, size)) / 2;
+    text(value, left, top, size, font, color);
+  }
   const label = (s, x, top) => text(s, x, top, 9, bold, muted);
   // Split long unbroken names too. Never substitute a different name for one
   // that cannot be represented in the standard PDF fonts.
@@ -101,6 +105,10 @@ export async function invoiceResponse(order) {
   rect(42, 542, 5, 65, gold);
   text('Total pembayaran', 61, 566, 13, bold, paper);
   text(money(order.amount), 534, 557, 24, bold, paper, true);
+
+  centered('Terima kasih atas kepercayaan Anda kepada PosLoker.my.id', 652, 14, bold, navy);
+  centered('Semoga iklan Anda menjangkau lebih banyak orang yang tepat.', 681);
+  centered('Kami siap menjadi mitra promosi Anda selanjutnya.', 699);
 
   rect(42, 765, 511, 1, rule);
   text('PosLoker.my.id', 42, 782, 11, bold, blue);
